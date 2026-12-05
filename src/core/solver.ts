@@ -104,8 +104,8 @@ interface Pattern {
   /** pos[member][segment]: index into `seq`, or -1 on the bench. */
   pos: Int8Array[];
   shifts: number;
-  /** The slot key of every member in every segment: equal for patterns that play the same. */
-  signature: string;
+  /** The slot key of every member in every segment, equal for patterns that play the same (`signatureOf`). */
+  signature?: string;
   /** Per member, the id of its track's cost column (see `columnOf`); filled on first use. */
   columns?: Int32Array;
 }
@@ -384,7 +384,7 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
       recorded.clear();
     }
     // the second search finds the like-for-like templates again
-    const key = `${partition.id}|${chosen.map((p) => p.signature).join('/')}`;
+    const key = `${partition.id}|${chosen.map(signatureOf).join('/')}`;
     if (candidates.length < MAX_ALTERNATIVES && !recorded.has(key)) {
       recorded.add(key);
       candidates.push({ partition, patterns: [...chosen], rowOfCol: H.rowOfCol.slice() });
@@ -622,57 +622,83 @@ function distinctPermutations(sorted: number[]): number[][] {
 
 /** The rotation patterns for a unit covering the given slot keys, fewest shifts first, without duplicates. */
 function makePatterns(unit: Unit, pick: number[], strict: boolean): Pattern[] {
-  if (unit.full) return [{ seq: [pick[0]], pos: [Int8Array.of(0)], shifts: 0, signature: String(pick[0]) }];
+  if (unit.full) return [{ seq: [pick[0]], pos: [Int8Array.of(0)], shifts: 0 }];
   const P = unit.places;
-  const all: Pattern[] = [];
   const orders = distinctPermutations(pick);
-  for (const seq of orders) all.push(chain(seq));
-  if (!strict && P >= 2) for (const seq of orders) for (let r = 0; r <= P; r++) all.push(rover(seq, r));
-  all.sort((a, b) => a.shifts - b.shifts);
+  const chains = orders.map((seq): Pattern => ({ seq, pos: chainTracks(P), shifts: 0 }));
+  if (strict || P < 2) return chains;
+  const rovers: Pattern[] = [];
+  for (let r = 0; r <= P; r++) {
+    const { pos, shifts } = roverTracks(P, r);
+    for (const seq of orders) rovers.push({ seq, pos, shifts });
+  }
+  const all = [...chains, ...rovers.sort((a, b) => a.shifts - b.shifts)];
+  // Distinct orders of distinct slots give distinct patterns, except that with two places a utility
+  // player resting in the middle plays like a chain. Only then, or with a repeated slot, can two
+  // patterns play the same, and only then is it worth comparing them.
+  if (P > 2 && new Set(pick).size === pick.length) return all;
   const seen = new Set<string>();
-  const codes: number[] = [];
   return all.filter((p) => {
-    codes.length = 0;
-    for (const track of p.pos) for (let s = 0; s < track.length; s++) codes.push(track[s] < 0 ? 65 : 66 + p.seq[track[s]]);
-    p.signature = String.fromCharCode(...codes);
-    if (seen.has(p.signature)) return false;
-    seen.add(p.signature);
+    const signature = signatureOf(p);
+    if (seen.has(signature)) return false;
+    seen.add(signature);
     return true;
   });
 }
+
+function signatureOf(p: Pattern): string {
+  if (p.signature === undefined) {
+    const codes: number[] = [];
+    for (const track of p.pos) for (let s = 0; s < track.length; s++) codes.push(track[s] < 0 ? 65 : 66 + p.seq[track[s]]);
+    p.signature = String.fromCharCode(...codes);
+  }
+  return p.signature;
+}
+
+// Tracks by place index depend only on the group size (and the utility player), so they are shared.
+const chainCache = new Map<number, Int8Array[]>();
+const roverCache = new Map<string, { pos: Int8Array[]; shifts: number }>();
 
 /**
  * Like-for-like: the player coming on takes the place of the player going off. Member m plays place
  * m - 1 until they sit out, and place m after; member 0 starts on the bench, the last member ends there.
  */
-function chain(seq: number[]): Pattern {
-  const P = seq.length;
-  const pos: Int8Array[] = [];
-  for (let m = 0; m <= P; m++) {
-    const track = new Int8Array(P + 1);
-    for (let s = 0; s <= P; s++) track[s] = s === m ? -1 : s < m ? m - 1 : Math.min(m, P - 1);
-    pos.push(track);
+function chainTracks(P: number): Int8Array[] {
+  let pos = chainCache.get(P);
+  if (!pos) {
+    pos = [];
+    for (let m = 0; m <= P; m++) {
+      const track = new Int8Array(P + 1);
+      for (let s = 0; s <= P; s++) track[s] = s === m ? -1 : s < m ? m - 1 : Math.min(m, P - 1);
+      pos.push(track);
+    }
+    chainCache.set(P, pos);
   }
-  return { seq, pos, shifts: 0, signature: '' };
+  return pos;
 }
 
 /**
  * Fixed positions with one utility player (member r): everyone else always plays their own place, and
  * the utility player covers the place of whoever is resting, shifting at each substitution.
  */
-function rover(seq: number[], r: number): Pattern {
-  const P = seq.length;
-  const home = new Int8Array(P + 1);
-  for (let m = 0, next = 0; m <= P; m++) home[m] = m === r ? -1 : next++;
-  const pos: Int8Array[] = [];
-  let shifts = 0;
-  for (let m = 0; m <= P; m++) {
-    const track = new Int8Array(P + 1);
-    for (let s = 0; s <= P; s++) track[s] = s === m ? -1 : m === r ? home[s] : home[m];
-    pos.push(track);
+function roverTracks(P: number, r: number): { pos: Int8Array[]; shifts: number } {
+  const cacheKey = `${P}|${r}`;
+  let found = roverCache.get(cacheKey);
+  if (!found) {
+    const home = new Int8Array(P + 1);
+    for (let m = 0, next = 0; m <= P; m++) home[m] = m === r ? -1 : next++;
+    const pos: Int8Array[] = [];
+    for (let m = 0; m <= P; m++) {
+      const track = new Int8Array(P + 1);
+      for (let s = 0; s <= P; s++) track[s] = s === m ? -1 : m === r ? home[s] : home[m];
+      pos.push(track);
+    }
+    let shifts = 0;
+    for (let s = 0; s < P; s++) if (s !== r && s + 1 !== r && pos[r][s] !== pos[r][s + 1]) shifts++;
+    found = { pos, shifts };
+    roverCache.set(cacheKey, found);
   }
-  for (let s = 0; s < P; s++) if (s !== r && s + 1 !== r && pos[r][s] !== pos[r][s + 1]) shifts++;
-  return { seq, pos, shifts, signature: '' };
+  return found;
 }
 
 /** The groups of a template with the players the assignment put on each track. */

@@ -99,12 +99,13 @@ the coach joins a shared team (below).
 | M3 Manual overrides and recalculation | done |
 | M4 Squad and match setup screens | done |
 | M5 Plan screen | done |
-| M6 WhatsApp sharing | done (device test pending) |
+| M6 WhatsApp sharing | done (iPhone: text via the share sheet works; image share and Android untested) |
 | M7 Web smoke test (e2e) | done |
-| M8 Shared teams (invite link, sync, AWS backend) | built; deploy and device test pending |
-| Design system: tokens, dark mode, Inter, app icon ([docs](docs/design-system.md)) | done (device test pending) |
+| M8 Shared teams (invite link, sync, AWS backend) | live since 2026-11-25; tested on iPhone with the web app |
+| Design system: tokens, dark mode, Inter, app icon ([docs](docs/design-system.md)) | done (checked on iPhone; Android open) |
 | Lint config | done (ESLint in CI; Prettier open) |
-| Device test of native share | open |
+| iOS app on TestFlight ([release docs](docs/release.md)) | internal testing done; external testers parked |
+| Android app | not started |
 
 ## Shared teams
 
@@ -239,3 +240,6 @@ npx eas-cli@latest env:list production   # check
 ```
 
 Without them a build is local-only and hides sharing.
+
+Shipping to TestFlight, the release status and the parked external-tester texts are in
+[docs/release.md](docs/release.md).

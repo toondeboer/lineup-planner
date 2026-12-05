@@ -3,7 +3,7 @@
 Open work for Bench Logistics, split into product (what coaches get) and technical (how the code holds up).
 Each item has a rough **value** (H/M/L) and **effort** (S/M/L). Tick items off here as they land.
 
-_Last reviewed: 2026-10-08._
+_Last reviewed: 2026-12-05._
 
 ## Where we are
 
@@ -21,7 +21,15 @@ A working, tested MVP for one amateur 11-a-side team with unlimited substitution
 - **Quality**: 143 unit tests on the core, a Playwright smoke test of the web build, CI (typecheck, tests, e2e)
   and a static Vercel deploy.
 
-Still open from the README status table: testing native sharing on a device, and a lint config.
+Since then:
+
+- **Shared teams** are live (no accounts; invite links; AWS backend).
+- **Design system**: tokens, light and dark mode, Inter, a new name (Bench Logistics) and icon; see
+  [docs/design-system.md](docs/design-system.md).
+- **iOS app**: on TestFlight for internal testing, checked on an iPhone. External testers are parked; Android
+  hasn't started. See [docs/release.md](docs/release.md).
+
+Still open from the README status table: image sharing on a phone, and everything on Android.
 
 ---
 
@@ -41,8 +49,8 @@ Still open from the README status table: testing native sharing on a device, and
   players with fixed minutes.
 - [ ] **Backup and restore** (H / S). Export and import the squad as a JSON file or share link. Today clearing
   browser data wipes the squad, and moving to a new phone means typing everything again.
-- [ ] **Finish the native share device test** (M / S). The test is still pending from M6. Check iOS and Android
-  WhatsApp image sharing, then text sharing.
+- [ ] **Finish the native share device test** (M / S). Text sharing through the iOS share sheet works. Still
+  open: WhatsApp image sharing on iOS, and both on Android.
 
 ### Next: fairness across a season and a wider audience
 
@@ -71,14 +79,17 @@ Still open from the README status table: testing native sharing on a device, and
 - [ ] **Multiple teams per coach** (M / M), e.g. a coach who runs both the first team and a youth team.
 - [x] **Cloud sync and shared squads** (M / L). Built without accounts: a secret invite link, member tokens,
   background sync with polling, on AWS (DynamoDB + Lambda) within the free allowances, plus an in-app privacy
-  screen. See [docs/plans/shared-teams.md](docs/plans/shared-teams.md). Live since 2026-11-25. Still to do: test
-  on phones, and add a contact address to the privacy screen before a wider release.
+  screen. See [docs/plans/shared-teams.md](docs/plans/shared-teams.md). Live since 2026-11-25 and tested on an iPhone
+  against the web app. Still to do: test on Android, and add a contact address to the privacy screen before a
+  wider release.
 - [ ] **Collect availability from players** (M / L). Share a link in the team WhatsApp; players tap "in" or "out",
   and the match tab fills itself.
 - [ ] **Printable team sheet / PDF** (L / S) for the dressing room or the referee.
 - [ ] **Drag and drop on the pitch** to swap starters, and pin a whole rotation group (L / M).
-- [ ] **App Store / Play Store release** (M / M). This covers bundle ID and package name, `eas.json`, store
-  listing, screenshots, privacy label and EAS Update channels.
+- [ ] **App Store / Play Store release** (M / M). Done: bundle ID and package name, `eas.json`, export
+  compliance, iOS TestFlight (internal). Parked: external TestFlight testers (texts ready in
+  [docs/release.md](docs/release.md)). Still open: Android and Play Console, store listing, screenshots, privacy
+  label and EAS Update channels.
 - [ ] **Business model** (to decide). Free for one team; a paid "club" tier (many teams, sync, season stats) once
   cloud sync exists.
 
@@ -159,12 +170,13 @@ Still open from the README status table: testing native sharing on a device, and
 ### Platform and delivery
 
 - [ ] **EAS setup** (M / S). Done: `eas.json` (development, simulator, preview, production), bundle ID and
-  package (`com.toondeboer.benchlogistics`, `.dev` for development builds), `expo-dev-client`. Still open: run
-  `eas init` and the first builds, and EAS Update channels.
+  package (`com.toondeboer.benchlogistics`, `.dev` for development builds), `expo-dev-client`. Also done: `eas init`,
+  EAS environment variables, an iPhone development build and the first production build on TestFlight. Still
+  open: Android builds and EAS Update channels.
 - [ ] **Error reporting** (M / S). Export an `ErrorBoundary` from the route layouts and add crash reporting (e.g.
   Sentry) before a store release.
-- [x] **Dark mode**. Light and dark themes follow the device setting; see `docs/design-system.md`. Still to do:
-  check both on a real iPhone and Android phone (status bar, splash, icons).
+- [x] **Dark mode**. Light and dark themes follow the device setting; see `docs/design-system.md`. Checked on an
+  iPhone (splash, icons in light, dark and tinted). Still to do: the same on an Android phone.
 - [ ] **Accessibility** (M / S). Done: tab icons, 44 pt touch targets, contrast tested in CI, group letters next to
   the colours and a white ring on pitch markers. Still open: check that the pitch slots' labels reach native screen
   readers (they are SVG `G` elements, verified on web only) and font scaling on the pitch text.

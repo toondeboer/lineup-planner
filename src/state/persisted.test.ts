@@ -18,7 +18,7 @@ describe('mergePersisted', () => {
 
   it('fills match settings that older saves lack', () => {
     const state = mergePersisted({ squad: [], match: { availableIds: [], guests: [], formationId: '433', goalkeeperIds: [], pinned: {} } }, initial);
-    expect(state.match).toMatchObject({ seed: 0, strictSwaps: false, rotation: 'lines' });
+    expect(state.match).toMatchObject({ seed: 0, strictSwaps: false, tempRatings: {} });
   });
 
   it('keeps a team membership and unsaved changes', () => {

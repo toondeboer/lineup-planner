@@ -32,3 +32,20 @@ export function TabIcon({ name, color, size }: { name: TabIconName; color: Color
     </Svg>
   );
 }
+
+export type SubstitutionIconName = 'on' | 'off' | 'shift';
+
+/**
+ * Arrows for a substitution: up for the player coming on, down for the player going off, both ways for
+ * a teammate changing position. The text next to it always says the same, so colour is never the only cue.
+ */
+export function SubstitutionIcon({ name, color, size = 18 }: { name: SubstitutionIconName; color: ColorValue; size?: number }) {
+  const stroke = { stroke: color, strokeWidth: 2.2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" accessibilityElementsHidden importantForAccessibility="no">
+      {name === 'on' && <Path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" {...stroke} />}
+      {name === 'off' && <Path d="M12 5v14M5.5 12.5 12 19l6.5-6.5" {...stroke} />}
+      {name === 'shift' && <Path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" {...stroke} />}
+    </Svg>
+  );
+}

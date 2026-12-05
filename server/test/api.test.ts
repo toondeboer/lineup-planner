@@ -84,7 +84,7 @@ describe('creating a team', () => {
     const t = await setup();
     const res = await t.call('POST', '/teams', { body: { name: 'Veterans', displayName: 'Kim' } });
     expect(res.status).toBe(201);
-    expect((res.body as Created).team).toMatchObject({ players: [], match: { availableIds: [], rotation: 'lines' } });
+    expect((res.body as Created).team).toMatchObject({ players: [], match: { availableIds: [], tempRatings: {} } });
   });
 
   it.each([
@@ -98,6 +98,9 @@ describe('creating a team', () => {
     [{ name: 'Team', displayName: 'A', squad: [{ ...squad[0], id: 'a b' }] }, 'invalid_squad'],
     [{ name: 'Team', displayName: 'A', match: { rotation: 'random' } }, 'invalid_rotation'],
     [{ name: 'Team', displayName: 'A', match: { hacked: true } }, 'invalid_match'],
+    [{ name: 'Team', displayName: 'A', match: { tempRatings: { p1: { ST: 5 } } } }, 'invalid_tempRatings'],
+    [{ name: 'Team', displayName: 'A', match: { tempRatings: { 'a b': { ST: 1 } } } }, 'invalid_tempRatings'],
+    [{ name: 'Team', displayName: 'A', match: { tempRatings: [] } }, 'invalid_tempRatings'],
   ])('rejects %j with %s', async (body, error) => {
     const res = await (await setup()).call('POST', '/teams', { body });
     expect(res).toEqual({ status: 400, body: { error } });
@@ -234,11 +237,19 @@ describe('players and match', () => {
   it('removes a deleted player from the match as well', async () => {
     const t = await setup();
     const a = await createTeam(t);
-    await t.call('PATCH', '/match', { token: a.token, body: { goalkeeperIds: ['p2'] } });
+    await t.call('PATCH', '/match', { token: a.token, body: { goalkeeperIds: ['p2'], tempRatings: { p3: { RB: 1 }, p1: { ST: 2 } } } });
     await t.call('DELETE', '/players/p3', { token: a.token });
     const team = await teamOf(t, a.token);
     expect(team.players.map((p) => p.id)).toEqual(['p1', 'p2']);
-    expect(team.match).toMatchObject({ availableIds: ['p1', 'p2'], pinned: {}, goalkeeperIds: ['p2'] });
+    expect(team.match).toMatchObject({ availableIds: ['p1', 'p2'], pinned: {}, goalkeeperIds: ['p2'], tempRatings: { p1: { ST: 2 } } });
+  });
+
+  it('stores temporary ratings for the match', async () => {
+    const t = await setup();
+    const a = await createTeam(t);
+    const res = await t.call('PATCH', '/match', { token: a.token, body: { tempRatings: { p1: { RB: 1, LB: 2 } } } });
+    expect(res.status).toBe(200);
+    expect((await teamOf(t, a.token)).match.tempRatings).toEqual({ p1: { RB: 1, LB: 2 } });
   });
 
   it('changes only the match fields that are sent', async () => {

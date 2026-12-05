@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FORMATIONS, getFormation } from './formations';
 import { generatePlan, chooseGoalkeepers } from './generate';
-import { rating } from './fit';
-import { planGroupSizes } from './groups';
-import { lineOf, lineSizings } from './lines';
+import { fairnessCost, planGroupSizes } from './groups';
 import { lineupAt } from './plan';
 import { ROLES, type Player, type Rating, type Role } from './types';
 
@@ -34,14 +32,12 @@ function randomSquad(outfield: number, seed: number): Player[] {
 }
 
 describe('generatePlan invariants', () => {
-  const cases = Array.from({ length: 11 }, (_, i) => i + 10).flatMap((n) =>
-    ['433', '442', '352'].flatMap((f) => (['lines', 'equal'] as const).map((rotation) => [n, f, rotation] as const)),
-  );
+  const cases = Array.from({ length: 11 }, (_, i) => i + 10).flatMap((n) => ['433', '442', '352'].map((f) => [n, f] as const));
 
-  it.each(cases)('%i outfield players, formation %s, rotation %s', (n, formationId, rotation) => {
+  it.each(cases)('%i outfield players, formation %s', (n, formationId) => {
     const formation = getFormation(formationId);
     const players = randomSquad(n, n * 31 + formationId.length);
-    const plan = generatePlan({ formation, players, rotation });
+    const plan = generatePlan({ formation, players });
     const slotIds = formation.slots.map((s) => s.id).sort();
 
     // 11 distinct players fill every slot at every minute
@@ -73,15 +69,10 @@ describe('generatePlan invariants', () => {
     const sizes = plan.groups.map((g) => g.memberIds.length);
     expect(sizes.reduce((a, g) => a + (g === 1 ? 1 : g - 1), 0)).toBe(10);
     expect(plan.groups.filter((g) => g.memberIds.length > 1)).toHaveLength(n - 10);
-    // the group sizes follow from the squad size and formation, whatever the ratings are
-    const best = rotation === 'equal' ? planGroupSizes(n) : lineSizings(formation.slots, n)[0];
-    expect([...sizes].sort()).toEqual([...best.groupSizes, ...Array(best.fullTime).fill(1)].sort());
-    if (rotation === 'lines') {
-      const roleOf = new Map(formation.slots.map((s) => [s.id, s.role]));
-      for (const group of plan.groups) {
-        expect(new Set(group.slotIds.map((id) => lineOf(roleOf.get(id)!))).size).toBe(1);
-      }
-    }
+    // the most equal playing time, whatever the ratings are
+    const rotating = sizes.filter((g) => g > 1);
+    const used = { groupSizes: rotating, fullTime: sizes.length - rotating.length, spread: 0 };
+    expect(fairnessCost(used, 90)).toBeCloseTo(fairnessCost(planGroupSizes(n), 90), 6);
   });
 
   it('is deterministic', () => {
@@ -92,7 +83,7 @@ describe('generatePlan invariants', () => {
 });
 
 describe('generatePlan quality', () => {
-  it('keeps rotation groups within one line and uses preferred positions when the squad allows it', () => {
+  it('uses preferred positions when the squad allows it', () => {
     const defence: Role[] = ['LB', 'CB', 'RB'];
     const midfield: Role[] = ['CM', 'DM', 'AM', 'LM', 'RM'];
     const attack: Role[] = ['LW', 'ST', 'RW'];
@@ -118,7 +109,7 @@ describe('generatePlan quality', () => {
 
   it('shows the direct-swap substitution format for a 14 player squad', () => {
     const players = randomSquad(14, 3);
-    const plan = generatePlan({ formation: getFormation('442'), players, rotation: 'equal' });
+    const plan = generatePlan({ formation: getFormation('442'), players });
     expect(plan.substitutions.map((s) => s.minute)).toEqual(
       [...plan.substitutions.map((s) => s.minute)].sort((a, b) => a - b),
     );

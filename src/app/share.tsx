@@ -5,7 +5,7 @@ import { formatShareMessage } from '../core';
 import { captureImage, copyText, shareImage, shareText, whatsappUrl } from '../share/share';
 import { usePlan } from '../state/usePlan';
 import { Button, Card, Heading, Muted, Screen, Text } from '../ui/components';
-import { Pitch, pitchMarkers } from '../ui/Pitch';
+import { benchMarkers, Pitch, pitchMarkers } from '../ui/Pitch';
 
 export default function ShareScreen() {
   const { plan, formation, players, pending } = usePlan();
@@ -42,7 +42,14 @@ export default function ShareScreen() {
     <Screen>
       <Card>
         <Heading>Starting lineup</Heading>
-        <Pitch formation={formation} markers={markers} title={`Starting lineup · ${formation.name}`} svgRef={svgRef} forExport />
+        <Pitch
+          formation={formation}
+          markers={markers}
+          bench={benchMarkers(plan, players)}
+          title={`Starting lineup · ${formation.name}`}
+          svgRef={svgRef}
+          forExport
+        />
       </Card>
       <Card>
         <Heading>Message</Heading>

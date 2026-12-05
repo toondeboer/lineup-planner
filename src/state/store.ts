@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { demoSquad, emptyMatch, withoutPlayer, type MatchState, type Player, type Rotation } from '../core';
+import { demoSquad, emptyMatch, withTempRatings, withoutPlayer, type MatchState, type Player, type Rating, type Role } from '../core';
 import { emptySync, mergePersisted, type SyncState, type TeamLink } from './persisted';
 
 export type { MatchState, SyncState, TeamLink };
@@ -20,16 +20,22 @@ interface Store {
   /** Removes every demo player (and them from the match); players added by the coach stay. */
   removeDemoSquad: () => void;
   toggleAvailable: (id: string) => void;
+  /** All regular players available (guests keep their choice), or nobody at all. */
   setAllAvailable: (available: boolean) => void;
-  addGuest: (guest: Player, saveToSquad: boolean) => void;
-  removeGuest: (id: string) => void;
+  /**
+   * Moves guests that older versions of the app kept in the match only into the squad, as guests,
+   * available for the match. Does nothing when there are none.
+   */
+  adoptMatchGuests: () => void;
+  /** A rating for this match only; `undefined` removes it. */
+  setTempRating: (playerId: string, role: Role, rating: Rating | undefined) => void;
+  clearTempRatings: () => void;
   setFormation: (id: string) => void;
   toggleGoalkeeper: (id: string) => void;
   pin: (slotId: string, playerId: string | undefined) => void;
   clearPins: () => void;
   recalculate: () => void;
   setStrictSwaps: (strict: boolean) => void;
-  setRotation: (rotation: Rotation) => void;
   /** After creating or joining a team: use the team's squad and match from now on. */
   connectTeam: (team: TeamLink, squad: Player[], match: MatchState) => void;
   /** Stop sharing on this device. The squad and match stay here as a local copy. */
@@ -68,8 +74,8 @@ export const useStore = create<Store>()(
           const squad = demoSquad(newId);
           return {
             squad,
-            // keep the match settings (formation, rotation, guests); start from a clean lineup
-            match: { ...s.match, availableIds: squad.map((p) => p.id), goalkeeperIds: [], pinned: {}, seed: 0 },
+            // keep the match settings (formation, swaps); start from a clean lineup
+            match: { ...s.match, availableIds: squad.map((p) => p.id), goalkeeperIds: [], pinned: {}, seed: 0, tempRatings: {} },
           };
         }),
       removeDemoSquad: () =>
@@ -86,19 +92,37 @@ export const useStore = create<Store>()(
           };
         }),
       setAllAvailable: (available) =>
-        set((s) => ({
-          match: { ...s.match, availableIds: available ? s.squad.map((p) => p.id) : [], pinned: {}, goalkeeperIds: [] },
-        })),
-      addGuest: (guest, saveToSquad) =>
-        set((s) =>
-          saveToSquad
-            ? {
-                squad: [...s.squad, guest],
-                match: { ...s.match, availableIds: [...s.match.availableIds, guest.id] },
-              }
-            : { match: { ...s.match, guests: [...s.match.guests, guest] } },
-        ),
-      removeGuest: (id) => set((s) => ({ match: withoutPlayer(s.match, id) })),
+        set((s) => {
+          const guests = s.squad.filter((p) => p.isGuest && s.match.availableIds.includes(p.id)).map((p) => p.id);
+          const regulars = s.squad.filter((p) => !p.isGuest).map((p) => p.id);
+          return {
+            match: { ...s.match, availableIds: available ? [...regulars, ...guests] : [], pinned: {}, goalkeeperIds: [] },
+          };
+        }),
+      adoptMatchGuests: () =>
+        set((s) => {
+          if ((s.match.guests ?? []).length === 0) return s; // unchanged: no update, nothing to sync
+          const fresh = s.match.guests.filter((g) => !s.squad.some((p) => p.id === g.id));
+          return {
+            squad: [...s.squad, ...fresh.map((g) => ({ ...g, isGuest: true }))],
+            match: {
+              ...s.match,
+              guests: [],
+              availableIds: [...s.match.availableIds, ...fresh.map((g) => g.id).filter((id) => !s.match.availableIds.includes(id))],
+            },
+          };
+        }),
+      setTempRating: (playerId, role, rating) =>
+        set((s) => {
+          const current = { ...(s.match.tempRatings ?? {})[playerId] };
+          if (rating === undefined) delete current[role];
+          else current[role] = rating;
+          const tempRatings = { ...(s.match.tempRatings ?? {}) };
+          if (Object.keys(current).length === 0) delete tempRatings[playerId];
+          else tempRatings[playerId] = current;
+          return { match: { ...s.match, tempRatings } };
+        }),
+      clearTempRatings: () => set((s) => ({ match: { ...s.match, tempRatings: {} } })),
       setFormation: (formationId) => set((s) => ({ match: { ...s.match, formationId, pinned: {} } })),
       toggleGoalkeeper: (id) =>
         set((s) => {
@@ -121,7 +145,6 @@ export const useStore = create<Store>()(
       clearPins: () => set((s) => ({ match: { ...s.match, pinned: {}, seed: 0 } })),
       recalculate: () => set((s) => ({ match: { ...s.match, seed: (s.match.seed ?? 0) + 1 } })),
       setStrictSwaps: (strictSwaps) => set((s) => ({ match: { ...s.match, strictSwaps, seed: 0 } })),
-      setRotation: (rotation) => set((s) => ({ match: { ...s.match, rotation, seed: 0 } })),
       connectTeam: (team, squad, match) => set({ team, squad, match: { ...emptyMatch, ...match }, sync: emptySync }),
       disconnectTeam: () => set({ team: null, sync: emptySync }),
       updateTeam: (fields) => set((s) => (s.team ? { team: { ...s.team, ...fields } } : {})),
@@ -136,7 +159,14 @@ export const useStore = create<Store>()(
   ),
 );
 
-/** Everyone available for the match: available squad members followed by guests. */
+/**
+ * Everyone available for the match, with this match's temporary ratings: available squad members
+ * (guests included), then guests that older versions of the app kept in the match only.
+ */
 export function availablePlayers(squad: Player[], match: MatchState): Player[] {
-  return [...squad.filter((p) => match.availableIds.includes(p.id)), ...match.guests];
+  const inSquad = new Set(squad.map((p) => p.id));
+  return [
+    ...squad.filter((p) => match.availableIds.includes(p.id)),
+    ...(match.guests ?? []).filter((g) => !inSquad.has(g.id)),
+  ].map((p) => withTempRatings(p, match));
 }

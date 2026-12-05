@@ -1,4 +1,4 @@
-import { penalty, pitchDistance } from './fit';
+import { penalty } from './fit';
 import type { Player, Slot } from './types';
 
 export interface GroupSolution {
@@ -18,8 +18,6 @@ export interface SolveOptions {
    * position they can play.
    */
   strict?: boolean;
-  /** Small extra cost per minute for a player in a slot; used to vary between equally good plans. */
-  jitter?: (playerId: string, slotId: string) => number;
 }
 
 export const MAX_SOLVABLE_GROUP = 7;
@@ -48,9 +46,6 @@ function violates(pins: Pins | undefined, player: Player, slot: Slot): boolean {
   return (wantedSlot !== undefined && wantedSlot !== slot.id) || (wantedPlayer !== undefined && wantedPlayer !== player.id);
 }
 
-/** Weight of keeping a group's slots close together, per match minute. Only breaks ties. */
-const COHESION_PER_MINUTE = 0.0001;
-
 /**
  * Finds the best way to rotate `members` over `slots` for a group with one bench place.
  *
@@ -76,7 +71,7 @@ export function solveGroup(
   if (g > MAX_SOLVABLE_GROUP) throw new Error(`Groups of more than ${MAX_SOLVABLE_GROUP} players are not supported`);
   const matchMinutes = segments.reduce((a, b) => a + b, 0);
   const { pins } = options;
-  const pen = members.map((m) => slots.map((s) => penalty(m, s.role) + (options.jitter?.(m.id, s.id) ?? 0)));
+  const pen = members.map((m) => slots.map((s) => penalty(m, s.role)));
 
   if (g === 1) {
     return {
@@ -85,10 +80,9 @@ export function solveGroup(
       assignments: [{ [members[0].id]: slots[0] }],
     };
   }
-  const solution = options.strict || g > MAX_FLEXIBLE_GROUP
+  return options.strict || g > MAX_FLEXIBLE_GROUP
     ? solveStrict(members, slots, segments, pins, pen)
     : solveFlexible(members, slots, segments, pins, pen);
-  return { ...solution, cost: solution.cost + cohesionCost(slots, matchMinutes) };
 }
 
 /** Direct swaps only; see `SolveOptions.strict`. Solved exactly with a memoised search. */
@@ -241,38 +235,18 @@ function strictMemo(size: number): typeof memoTables {
   return memoTables;
 }
 
-/** Whether a group of this size is solved with like-for-like swaps only (see `SolveOptions.strict`). */
-export function solvesStrictly(groupSize: number, strict: boolean | undefined): boolean {
-  return Boolean(strict) || groupSize === 1 || groupSize > MAX_FLEXIBLE_GROUP;
-}
-
 /**
- * Whether `solveGroup` finds the optimum for a group of this size. Its cost then does not depend on
- * the order the members and slots are passed in. (Larger flexible groups only try a few sit-out orders.)
+ * Cost of each teammate who has to change position at a substitution, in the units of `penalty`: worth
+ * 15 player-minutes at "OK" instead of "preferred", far below a single minute at "emergency". A shift is
+ * made when it gets players into their preferred position for longer than that.
  */
-export function solvesExactly(groupSize: number, strict: boolean | undefined): boolean {
-  return solvesStrictly(groupSize, strict) || groupSize <= MAX_ORDER_SEARCH;
-}
-
-export function cohesionCost(slots: Slot[], matchMinutes: number): number {
-  let total = 0;
-  for (let i = 0; i < slots.length; i++) {
-    for (let j = i + 1; j < slots.length; j++) total += pitchDistance(slots[i], slots[j]);
-  }
-  return COHESION_PER_MINUTE * matchMinutes * total;
-}
-
-/**
- * Cost of each teammate who has to change position at a substitution. Above everything at "OK" or
- * better (a whole match of those is at most 990), below a single minute at "emergency".
- */
-const MOVE_PENALTY = 1000;
+export const SHIFT_COST = 15;
 
 /** Largest group whose sit-out orders are all tried; bigger groups use a few sensible orders. */
 const MAX_ORDER_SEARCH = 4;
 
 /** Groups larger than this only make like-for-like swaps (the search space grows too fast). */
-const MAX_FLEXIBLE_GROUP = 5;
+export const MAX_FLEXIBLE_GROUP = 5;
 
 function permutations(n: number): number[][] {
   const out: number[][] = [];
@@ -288,7 +262,7 @@ function permutations(n: number): number[][] {
  * Teammates may change position at a substitution, but only when that is worth it. For every
  * possible sitter we price every way of spreading the other members over the group's slots, then
  * choose the sit-out order and arrangements with the lowest total cost, where a position change
- * costs `MOVE_PENALTY`.
+ * costs `SHIFT_COST`.
  */
 function solveFlexible(
   members: Player[],
@@ -367,7 +341,7 @@ function solveFlexible(
         let pick = layer[0];
         let pickCost = Infinity;
         for (const prev of layer) {
-          const c = prev.total + MOVE_PENALTY * moves(prev.picks[k - 1], arrangement);
+          const c = prev.total + SHIFT_COST * moves(prev.picks[k - 1], arrangement);
           if (c < pickCost) {
             pickCost = c;
             pick = prev;

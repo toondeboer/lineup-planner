@@ -3,7 +3,8 @@ import { Pressable } from 'react-native';
 import { newId, useStore } from '../../state/store';
 import { isCloudEnabled } from '../../sync/api';
 import { dismissLostAccess, useSyncStatus } from '../../sync/useSync';
-import { Button, Card, Grow, Muted, Row, Screen, Text, Title } from '../../ui/components';
+import type { Player } from '../../core';
+import { Button, Card, Grow, Heading, Muted, Row, Screen, Text, Title } from '../../ui/components';
 import { roleSummary } from '../../ui/roles';
 
 export default function SquadScreen() {
@@ -11,6 +12,8 @@ export default function SquadScreen() {
   const loadDemoSquad = useStore((s) => s.loadDemoSquad);
   const removeDemoSquad = useStore((s) => s.removeDemoSquad);
   const hasDemo = squad.some((p) => p.isDemo);
+  const regulars = squad.filter((p) => !p.isGuest);
+  const guests = squad.filter((p) => p.isGuest);
   const team = useStore((s) => s.team);
   const sync = useSyncStatus();
   return (
@@ -49,27 +52,38 @@ export default function SquadScreen() {
           <Button label="Load demo team (15 players)" kind="secondary" onPress={loadDemoSquad} />
         </Card>
       )}
-      {squad.map((p) => (
-        <Pressable
-          key={p.id}
-          accessibilityRole="button"
-          accessibilityLabel={`Edit ${p.name}`}
-          onPress={() => router.push(`/player/${p.id}`)}
-        >
-          <Card>
-            <Row justify="space-between" wrap={false}>
-              <Grow>
-                <Text variant="heading">{p.name}</Text>
-                <Muted>{roleSummary(p)}</Muted>
-              </Grow>
-              {p.isGuest && <Muted>guest</Muted>}
-              {p.isDemo && <Muted>demo</Muted>}
-            </Row>
-          </Card>
-        </Pressable>
+      {regulars.map((p) => (
+        <PlayerCard key={p.id} player={p} />
       ))}
       <Button label="Add player" onPress={() => router.push(`/player/${newId()}`)} />
+
+      <Heading>Guests</Heading>
+      <Muted>
+        {guests.length === 0
+          ? 'People who play now and then. Save them once, then pick them on the Match tab when they join.'
+          : 'Pick them on the Match tab when they join.'}
+      </Muted>
+      {guests.map((p) => (
+        <PlayerCard key={p.id} player={p} />
+      ))}
+      <Button label="Add guest" kind="secondary" onPress={() => router.push(`/player/${newId()}?guest=1`)} />
     </Screen>
+  );
+}
+
+function PlayerCard({ player }: { player: Player }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${player.name}`} onPress={() => router.push(`/player/${player.id}`)}>
+      <Card>
+        <Row justify="space-between" wrap={false}>
+          <Grow>
+            <Text variant="heading">{player.name}</Text>
+            <Muted>{roleSummary(player)}</Muted>
+          </Grow>
+          {player.isDemo && <Muted>demo</Muted>}
+        </Row>
+      </Card>
+    </Pressable>
   );
 }
 

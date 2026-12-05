@@ -1,6 +1,6 @@
 import { useIsFocused } from 'expo-router';
-import { useDeferredValue, useState } from 'react';
-import { generatePlan, getFormation, type Formation, type Plan, type Player } from '../core';
+import { useEffect, useReducer, useState } from 'react';
+import { getFormation, planSearch, type Formation, type Plan, type Player } from '../core';
 import { availablePlayers, useStore, type MatchState } from './store';
 
 export interface PlanResult {
@@ -21,6 +21,14 @@ interface Inputs {
 }
 
 /**
+ * How long the search may take in the app. It runs in slices, so the app stays responsive meanwhile;
+ * a search cut short still gives a good plan (`plan.optimal` is false then).
+ */
+const TIME_LIMIT_MS = 8000;
+/** Work per slice before giving the app a turn. */
+const SLICE_MS = 12;
+
+/**
  * Plans by input. The store hands out the same `squad` and `match` objects until they change, so the
  * Plan tab and the Share screen share one computation, and switching screens never replans.
  */
@@ -30,37 +38,93 @@ function cached({ squad, match }: Inputs): PlanResult | undefined {
   return cache.get(squad)?.get(match);
 }
 
-function planFor(inputs: Inputs): PlanResult {
-  const hit = cached(inputs);
-  if (hit) return hit;
-  const { squad, match } = inputs;
-  const formation = getFormation(match.formationId);
-  const players = availablePlayers(squad, match);
-  let result: PlanResult;
-  try {
-    const plan = generatePlan({
-      formation,
-      players,
-      goalkeeperIds: match.goalkeeperIds.length ? match.goalkeeperIds : undefined,
-      pinned: match.pinned,
-      strictSwaps: match.strictSwaps,
-      rotation: match.rotation,
-      seed: match.seed ? match.seed : undefined,
-    });
-    result = { formation, players, plan };
-  } catch (e) {
-    result = { formation, players, error: e instanceof Error ? e.message : String(e) };
-  }
+/** The plan finished last, shown while a new one is being made. */
+let latest: PlanResult | undefined;
+
+function store({ squad, match }: Inputs, result: PlanResult) {
   if (!cache.has(squad)) cache.set(squad, new WeakMap());
   cache.get(squad)!.set(match, result);
-  return result;
+  latest = result;
+}
+
+interface Job {
+  listeners: Set<() => void>;
+  stopped: boolean;
+}
+
+const jobs = new WeakMap<Player[], WeakMap<MatchState, Job>>();
+
+/**
+ * Makes the plan for `inputs` in slices, calling `onDone` when it is cached. Screens asking for the same
+ * inputs share one job; it stops when nobody waits for it any more. Returns a function to stop waiting.
+ */
+function plan(inputs: Inputs, onDone: () => void): () => void {
+  const { squad, match } = inputs;
+  let job = jobs.get(squad)?.get(match);
+  if (!job) {
+    const created: Job = { listeners: new Set(), stopped: false };
+    job = created;
+    if (!jobs.has(squad)) jobs.set(squad, new WeakMap());
+    jobs.get(squad)!.set(match, created);
+
+    const formation = getFormation(match.formationId);
+    const players = availablePlayers(squad, match);
+    const finish = (result: PlanResult) => {
+      store(inputs, result);
+      jobs.get(squad)?.delete(match);
+      for (const listener of created.listeners) listener();
+    };
+    let search: ReturnType<typeof planSearch>;
+    try {
+      search = planSearch({
+        formation,
+        players,
+        goalkeeperIds: match.goalkeeperIds.length ? match.goalkeeperIds : undefined,
+        pinned: match.pinned,
+        strictSwaps: match.strictSwaps,
+        seed: match.seed ? match.seed : undefined,
+        timeLimitMs: TIME_LIMIT_MS,
+      });
+    } catch (e) {
+      finish({ formation, players, error: e instanceof Error ? e.message : String(e) });
+      return () => undefined;
+    }
+    const slice = () => {
+      if (created.stopped) return;
+      const until = Date.now() + SLICE_MS;
+      try {
+        while (Date.now() < until) {
+          const next = search.next();
+          if (next.done) {
+            finish({ formation, players, plan: next.value });
+            return;
+          }
+        }
+      } catch (e) {
+        finish({ formation, players, error: e instanceof Error ? e.message : String(e) });
+        return;
+      }
+      setTimeout(slice, 0);
+    };
+    setTimeout(slice, 0);
+  }
+  const running = job;
+  running.listeners.add(onDone);
+  return () => {
+    running.listeners.delete(onDone);
+    if (running.listeners.size === 0 && !cached(inputs)) {
+      running.stopped = true;
+      jobs.get(squad)?.delete(match);
+    }
+  };
 }
 
 /**
  * The current plan. Planning can take a noticeable moment on a phone, so:
  * - a screen that is not focused (the Plan tab while the Match tab is edited) keeps its last inputs
  *   instead of replanning on every tap;
- * - a new plan is made in a deferred render, so taps respond first; `pending` is true meanwhile.
+ * - the plan is made in slices between renders, so taps respond at once; meanwhile the last plan stays
+ *   on screen and `pending` is true.
  */
 export function usePlan(): PlanState {
   const squad = useStore((s) => s.squad);
@@ -70,9 +134,11 @@ export function usePlan(): PlanState {
   const [inputs, setInputs] = useState<Inputs>({ squad, match });
   if (focused && (inputs.squad !== squad || inputs.match !== match)) setInputs({ squad, match });
 
-  const deferred = useDeferredValue<Inputs | undefined>(inputs, cached(inputs) ? inputs : undefined);
-  if (!deferred) {
-    return { formation: getFormation(inputs.match.formationId), players: availablePlayers(inputs.squad, inputs.match), pending: true };
-  }
-  return { ...planFor(deferred), pending: deferred !== inputs };
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const result = cached(inputs);
+  useEffect(() => (cached(inputs) ? undefined : plan(inputs, rerender)), [inputs]);
+
+  if (result) return { ...result, pending: false };
+  if (latest) return { ...latest, pending: true };
+  return { formation: getFormation(inputs.match.formationId), players: availablePlayers(inputs.squad, inputs.match), pending: true };
 }

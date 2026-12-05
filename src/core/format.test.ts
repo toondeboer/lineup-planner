@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getFormation } from './formations';
-import { formatShareMessage, substitutionLines } from './format';
+import { formatShareMessage, slotLabel, substitutionMoments } from './format';
 import { generatePlan } from './generate';
 import type { Player } from './types';
 
@@ -17,22 +17,33 @@ describe('share message', () => {
   const formation = getFormation('433');
   const plan = generatePlan({ formation, players });
 
-  it('lists every substitution once, grouped by minute, with names', () => {
+  it('lists every substitution once, grouped by moment, with names', () => {
     const text = formatShareMessage(plan, players, formation.name, 'Sunday');
     expect(text.startsWith("⚽ *Sunday* (4-3-3)")).toBe(true);
     expect(text).toContain('*Substitutions*');
-    expect(text.match(/ on for /g)).toHaveLength(plan.substitutions.length);
+    expect(text.match(/🟢 .* on /g)).toHaveLength(plan.substitutions.length);
+    expect(text.match(/🔴 /g)).toHaveLength(plan.substitutions.length);
     for (const minute of new Set(plan.substitutions.map((s) => s.minute))) {
-      expect(text).toContain(`\n${minute}'\n`);
+      expect(text).toContain(minute === 45 ? "*Half-time (45')*" : `*${minute}'*`);
     }
     expect(text).not.toMatch(/\bp\d+\b/);
     expect(text).toContain('Bench at kick-off:');
   });
 
-  it('turns substitutions into lines with names', () => {
-    const lines = substitutionLines(plan, players);
-    expect(lines).toHaveLength(plan.substitutions.length);
-    expect(lines[0].on).toMatch(/Player|Gerrit/);
+  it('groups substitutions per moment, with names, groups and half-time', () => {
+    const moments = substitutionMoments(plan, players);
+    expect(moments.reduce((a, m) => a + m.changes.length, 0)).toBe(plan.substitutions.length);
+    expect(moments.map((m) => m.minute)).toEqual([...new Set(plan.substitutions.map((s) => s.minute))].sort((a, b) => a - b));
+    for (const m of moments) expect(m.label).toBe(m.minute === 45 ? 'Half-time' : `${m.minute}'`);
+    expect(moments[0].changes[0].on).toMatch(/Player|Gerrit/);
+    expect(moments[0].changes[0].group).toBeGreaterThanOrEqual(0);
+  });
+
+  it('tells same-role positions apart', () => {
+    const f = getFormation('433');
+    expect(['CB1', 'CB2'].map((id) => slotLabel(f, id))).toEqual(['LCB', 'RCB']);
+    expect(['CM1', 'CM2', 'CM3'].map((id) => slotLabel(f, id))).toEqual(['LCM', 'CM', 'RCM']);
+    expect(slotLabel(f, 'ST')).toBe('ST');
   });
 
   it('handles a plan without substitutions', () => {
@@ -50,7 +61,7 @@ describe('share message', () => {
       ],
     };
     const text = formatShareMessage(withMove, players, formation.name);
-    expect(text).toContain('plays CB1');
-    expect(text).toContain(`↳ Player 3 moves to ${sub.slotId}`);
+    expect(text).toContain('on (LCB) for 🔴');
+    expect(text).toContain(`↔️ Player 3: LCB → ${slotLabel(formation, sub.slotId)}`);
   });
 });

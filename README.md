@@ -2,7 +2,7 @@
 
 Football lineup and substitution planner for amateur teams with unlimited substitutions.
 Goal: everyone plays roughly equal time, while respecting preferred positions, with
-occasional guests. Targets web, iOS and Android from one Expo (TypeScript) codebase.
+occasional guests (saved once, picked per match). Targets web, iOS and Android from one Expo (TypeScript) codebase.
 
 ## How the rotation works
 
@@ -15,41 +15,45 @@ occasional guests. Targets web, iOS and Android from one Expo (TypeScript) codeb
 - Substitutions happen at even fractions of the match, rounded down: groups of 4 swap at
   22', 45', 67'; groups of 3 at 30', 60'; groups of 2 at half-time; groups of 6 every 15'.
 
-### Per line (default) or most equal time
-
-The Match tab has a **Rotation groups** switch.
-
-- **Per line** (default, `rotation: 'lines'`): every group stays within defence, midfield or attack, so the
-  players of a line can arrange their own swaps without a coach. Among splits where nobody plays more than a
-  quarter of the match longer than a teammate, the one with the fewest substitution moments wins (ideally all
-  groups swap together); then the fairest. Places in a line that no group covers go to full-time players.
-  Example: 14 players in a 4-3-3 → defence 4 rotating + 1 full match, midfield 4, attack 4, all swapping at
-  22', 45', 67'. The split per line is in `lineSizings` (`src/core/lines.ts`).
-- **Most equal time** (`rotation: 'equal'`): the fairest split overall (14 players → 5+4+4, mixing lines when
-  that fits the ratings better), at the cost of more substitution moments.
+The squad is always split for the **most equal playing time** (14 players → 4+4+3+3); groups may mix
+defence, midfield and attack when that fits the ratings better.
 
 ## How positions are assigned
 
 Players carry a rating per position: 3 preferred, 2 OK, 1 emergency, 0 "no". The planner
-(`generatePlan` in `src/core/generate.ts`) works through these priorities, strictly in this order, so a
-lower one can never override a higher one:
+(`generatePlan` in `src/core/generate.ts`, search in `src/core/solver.ts`) finds the **best possible plan**
+for these priorities, in this order:
 
-1. **Playing time.** The squad is split into rotation groups as described above (per line or most equal), with
-   substitutions only at the fixed windows (15', 22', 30', 45', 60', 67', 75' ...).
+1. **Playing time.** The squad is split into rotation groups as described above, with substitutions only at
+   the fixed windows (15', 22', 30', 45', 60', 67', 75' ...).
 2. **Fewest minutes at a position rated "no".**
-3. **Fewest minutes at "emergency", then at "OK"**, so a 3 is preferred over a 2.
-4. **Position shifts.** A teammate may change position at a substitution when that removes a "no" or an
-   "emergency" position, but not just to upgrade a 2 to a 3. Turn shifts off with "Like-for-like only" on
-   the Match tab. (Groups of 6, which only happen with 11 or 12 outfield players, always swap like-for-like.)
+3. **Fewest minutes at "emergency".**
+4. **Most minutes at "preferred", against position shifts.** A teammate who changes position at a
+   substitution costs as much as 15 player-minutes at "OK" instead of "preferred". So a shift is made when it
+   keeps players in their preferred position for longer than that. Turn shifts off with "Like-for-like only"
+   on the Match tab.
 
-Ties are broken by keeping a group's positions close together on the pitch. The search is deterministic.
+How the search works: a *template* is a split of the 10 outfield slots into rotation groups plus a rotation
+pattern per group. A pattern is either like-for-like (whoever comes on takes the place of whoever goes off)
+or "fixed positions plus one utility player" (the utility player covers whoever is resting). Once the
+template is fixed, deciding which player gets which schedule is an assignment problem, solved exactly with
+the Hungarian algorithm. Every template is covered by branch and bound: same-role slots are
+interchangeable, and lower bounds come from the same assignment problem with per-position "coverage
+prices", so positions nobody can play are accounted for early. The search runs like-for-like first, then
+with shifts. Afterwards each group of up to 5 is re-solved with every possible arrangement, which can only
+improve it. The plan is deterministic and does not depend on the order of the squad.
 
-**Recalculate** gives a different plan of the same quality: it adds a tiny seeded nudge that can only choose
-between plans that are equal on all of the priorities above. Pinned starters are kept.
+The search runs in slices (`planSearch` is a generator), so the app stays responsive. If it ever hits its
+time limit, the best plan found so far is used and the Plan tab says so (`plan.optimal`).
+`node --jitless scripts/bench-planner.mjs` times worst cases without a JIT, close to Hermes on a phone.
 
-The Plan tab shows the share of player-minutes at each rating. Zeros that remain are usually a squad
-problem: a group needs a bench player who can cover its positions, so rating a player for more positions
-(or adding a versatile guest) is the way to remove them.
+**Show another equally good plan** cycles through plans with exactly the same score; it can never make the
+plan worse. When only one best plan exists, the Plan tab says so. Pinned starters are kept.
+
+**Open positions.** When nobody rated for a position is free to play it at some point, the Plan tab says
+which position and when. The coach can give a player a temporary "emergency" or "OK" rating for that
+position, for this match only (`match.tempRatings`, shared with the team). The Match tab lists these
+ratings so they can be removed.
 
 Goalkeepers: players rated 3 for GK (at most two) are the keepers; if nobody is, the best rated
 player is. Pass `goalkeeperIds` to choose explicitly.

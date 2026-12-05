@@ -42,31 +42,76 @@ const saved = {
   version: 1,
 };
 
-async function open(route) {
+async function open(route, state = saved) {
   const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`${base}/`);
-  await page.evaluate((s) => localStorage.setItem('lineup-planner', JSON.stringify(s)), saved);
+  await page.evaluate((s) => localStorage.setItem('lineup-planner', JSON.stringify(s)), state);
   await page.goto(`${base}${route}`);
   return { page, errors };
 }
 
-test('plan shows 11 starters and substitutions', async () => {
+test('plan shows 11 starters, the bench and substitutions per moment', async () => {
   const { page, errors } = await open('/plan');
   await page.waitForSelector('[aria-label="Slot GK"]');
   assert.equal(await page.locator('[aria-label^="Slot "]').count(), 11);
+  // 14 outfield players: four start on the bench
+  const bench = await page.locator('[aria-label^="Bench at kick-off: "]').getAttribute('aria-label');
+  assert.equal(bench.split(': ')[1].split(', ').length, 4);
   assert.ok(await page.getByText('Substitutions').count());
+  assert.ok(await page.getByText('Half-time · 45\'').count());
+  assert.equal(await page.getByText(/ comes on · /).count(), await page.getByText(/ goes off/).count());
+  assert.ok((await page.getByText(/ comes on · /).count()) >= 4);
   assert.deepEqual(errors, []);
   await page.close();
 });
 
-test('shows position fit and recalculates', async () => {
+test('shows position fit and another equally good plan', async () => {
   const { page, errors } = await open('/plan');
   await page.getByText('Position fit').waitFor();
-  await page.getByRole('button', { name: 'Recalculate' }).click();
-  await page.getByText('Position fit').waitFor();
+  await page.getByText(/^Best plan/).waitFor();
+  const another = page.getByRole('button', { name: 'Show another equally good plan' });
+  if (await another.count()) {
+    await another.click();
+    await page.getByText('Position fit').waitFor();
+  } else {
+    await page.getByText('This is the only best plan for this squad.').waitFor();
+  }
   assert.equal(await page.locator('[aria-label^="Slot "]').count(), 11);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('an open position can be covered with a rating for this match', async () => {
+  // nobody is rated for LW
+  const noWinger = squad.map((p) => (p.ratings.LW ? { ...p, ratings: { RW: 3 } } : p));
+  const { page, errors } = await open('/plan', { ...saved, state: { ...saved.state, squad: noWinger } });
+  await page.getByText('LW is open').waitFor();
+  await page.getByText('Planned here now · No').first().waitFor();
+  await page.getByRole('button', { name: 'OK', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Match' }).click();
+  await page.getByText('Ratings for this match').waitFor();
+  await page.getByText(/· Left wing: OK$/).waitFor();
+  // the plan is made again with it
+  await page.getByRole('tab', { name: 'Plan' }).click();
+  await page.getByText('Position fit').waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('a guest is saved apart from the squad and picked per match', async () => {
+  const { page, errors } = await open('/match');
+  await page.getByText('Guests').first().waitFor();
+  await page.getByRole('button', { name: 'Add guest' }).click();
+  await page.getByLabel('Guest name').fill('Gast');
+  await page.getByRole('button', { name: 'Save' }).click();
+  // picked for this match straight away; tapping the chip takes the guest out again
+  await page.getByText('16 players').waitFor();
+  await page.getByRole('button', { name: 'Gast', exact: true }).first().click();
+  await page.getByText('15 players').waitFor();
+  await page.getByRole('tab', { name: 'Squad' }).click();
+  await page.getByRole('button', { name: 'Edit Gast' }).waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });

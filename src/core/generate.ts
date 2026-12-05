@@ -1,21 +1,12 @@
-import { penalty, rating } from './fit';
+import { rating } from './fit';
 import { planGoalkeepers } from './goalkeepers';
-import { candidateSizings, compareKeys, fairnessCost, OUTFIELD_SLOTS, DEFAULT_MAX_GROUP_SIZE } from './groups';
-import { lineOf, lineSizings, type Line } from './lines';
-import {
-  MAX_SOLVABLE_GROUP,
-  PIN_VIOLATION,
-  makePins,
-  solveGroup,
-  solvesExactly,
-  solvesStrictly,
-  type GroupSolution,
-  type Pins,
-} from './groupSolver';
+import { OUTFIELD_SLOTS, DEFAULT_MAX_GROUP_SIZE } from './groups';
+import { MAX_SOLVABLE_GROUP } from './groupSolver';
 import type { Plan, PlanGroup, PlanWarning, PositionChange, Substitution } from './plan';
 import { lineupAt, slotGoalkeeper } from './plan';
+import { lineupSearch, runToEnd, type SolvedGroup } from './solver';
 import type { Formation, Player, Slot } from './types';
-import { DEFAULT_MATCH_MINUTES, groupWindows, segmentBounds } from './windows';
+import { DEFAULT_MATCH_MINUTES, groupWindows } from './windows';
 
 export interface PlanInput {
   formation: Formation;
@@ -32,38 +23,17 @@ export interface PlanInput {
   pinned?: Record<string, string>;
   /**
    * Only allow like-for-like swaps (the substitute takes exactly the position of the player going
-   * off). By default teammates may shift position at a substitution so that fewer people end up
-   * out of position.
+   * off). By default teammates may shift position at a substitution when that is worth it.
    */
   strictSwaps?: boolean;
   /**
-   * How players are grouped. `'lines'` (default): every rotation group stays within defence,
-   * midfield or attack, and groups share the same substitution moments where that keeps playing time
-   * within a quarter of the match. `'equal'`: the most equal playing time, groups may span lines.
-   */
-  rotation?: Rotation;
-  /**
-   * Varies the plan between equally good alternatives ("recalculate"). Never makes the plan worse:
-   * the same players still play the same positions at the same rating level. Without a seed the plan is
-   * the same every time.
+   * Picks another of the equally good plans ("recalculate"). Never makes the plan worse. Without a seed
+   * the plan is the same every time.
    */
   seed?: number;
+  /** Stop searching after this long and use the best plan found (then `plan.optimal` is false). */
+  timeLimitMs?: number;
 }
-
-/** Random restarts of the local search; large groups are expensive to evaluate, so use fewer. */
-const restartsFor = (largestGroup: number, base: number) => (largestGroup >= 5 ? Math.min(base, 6) : base);
-
-const MAX_CANDIDATES = 8;
-
-export type Rotation = 'lines' | 'equal';
-
-/** A group to fill: its number of members (1 = full-time) and, for line rotation, its line. */
-interface Unit {
-  count: number;
-  line?: Line;
-}
-
-type Solved = { state: GroupState; solution: GroupSolution };
 
 /**
  * Picks the goalkeeper(s): everyone rated 3 for GK (at most two), otherwise the best-rated
@@ -78,7 +48,17 @@ export function chooseGoalkeepers(players: Player[]): string[] {
   return [best.id];
 }
 
+/**
+ * The best plan for the squad: the most equal playing time, then the fewest minutes in positions
+ * rated "no", then "emergency", then the best balance of minutes at "OK" against position shifts
+ * (see `lineupSearch`). Deterministic: the same squad gives the same plan in any order.
+ */
 export function generatePlan(input: PlanInput): Plan {
+  return runToEnd(planSearch(input));
+}
+
+/** `generatePlan` as a generator that pauses now and then, so an app can plan without freezing. */
+export function* planSearch(input: PlanInput): Generator<void, Plan, void> {
   const matchMinutes = input.matchMinutes ?? DEFAULT_MATCH_MINUTES;
   const maxGroupSize = Math.min(input.maxGroupSize ?? DEFAULT_MAX_GROUP_SIZE, MAX_SOLVABLE_GROUP);
   const { formation, players } = input;
@@ -110,68 +90,25 @@ export function generatePlan(input: PlanInput): Plan {
       : [pinnedKeeper];
   }
   const goalkeepers = planGoalkeepers(goalkeeperIds, matchMinutes);
-  const outfield = players.filter((p) => !goalkeeperIds.includes(p.id));
+  // Sorted by id, so the order of the squad list never changes the plan.
+  const outfield = players
+    .filter((p) => !goalkeeperIds.includes(p.id))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
-  // Playing time comes first: only the best splits of the squad into rotation groups are used
-  // (equally good splits are all tried). Positions are optimised within that.
-  const candidates = groupLayouts(input.rotation ?? 'lines', outfieldSlots, outfield.length, maxGroupSize, matchMinutes);
-  const pins = Object.keys(pinnedOutfield).length > 0 ? makePins(pinnedOutfield) : undefined;
-  let best: { solved: Solved[]; total: number } | undefined;
-  for (const { units, fairness } of candidates) {
-    const strict = input.strictSwaps ?? false;
-    const options = { pins, seed: input.seed, restarts: candidates.length > 1 ? 10 : 24 };
-    let result = optimise(outfield, outfieldSlots, units, matchMinutes, { ...options, strict: true });
-    // When no group can make position changes (e.g. two groups of 6 with 12 outfield players), the
-    // second search can only find an equally good plan again, so skip it.
-    const flexible = units.some((u) => !solvesStrictly(u.count, false));
-    if (!strict && flexible) {
-      // Start the search that allows position changes from the like-for-like plan, so it is never worse.
-      result = optimise(outfield, outfieldSlots, units, matchMinutes, {
-        ...options,
-        strict: false,
-        initial: result.solved.map((r) => r.state),
-      });
-    }
-    const total = result.cost + fairness;
-    if (!best || total < best.total - 1e-9) best = { solved: result.solved, total };
-  }
-  const solutions = best!.solved;
-  return buildPlan(input, matchMinutes, goalkeepers, goalkeeperIds, solutions);
-}
-
-/** The equally good ways to split the squad into groups for the chosen rotation, best first. */
-function groupLayouts(
-  rotation: Rotation,
-  slots: Slot[],
-  outfieldPlayers: number,
-  maxGroupSize: number,
-  matchMinutes: number,
-): { units: Unit[]; fairness: number }[] {
-  if (rotation === 'lines') {
-    const sizings = lineSizings(slots, outfieldPlayers, { maxGroupSize });
-    return sizings
-      .filter((s) => compareKeys(s.rank, sizings[0].rank) === 0)
-      .slice(0, MAX_CANDIDATES)
-      .map((s) => ({ units: s.groups.map((g) => ({ count: g.size, line: g.line })), fairness: 0 }));
-  }
-  const sizings = candidateSizings(outfieldPlayers, { maxGroupSize });
-  const fairest = fairnessCost(sizings[0], matchMinutes);
-  return sizings
-    .filter((s) => fairnessCost(s, matchMinutes) <= fairest + 1e-6)
-    .slice(0, MAX_CANDIDATES)
-    .map((s) => ({
-      units: [...s.groupSizes, ...Array<number>(s.fullTime).fill(1)].map((count) => ({ count })),
-      fairness: fairnessCost(s, matchMinutes),
-    }));
-}
-
-// --- search ---------------------------------------------------------------------------------
-
-interface GroupState {
-  members: Player[];
-  slots: Slot[];
-  /** Line rotation: the group's slots all stay in this line. */
-  line?: Line;
+  const result = yield* lineupSearch({
+    players: outfield,
+    slots: outfieldSlots,
+    matchMinutes,
+    maxGroupSize,
+    pinned: pinnedOutfield,
+    strict: input.strictSwaps ?? false,
+    seed: input.seed,
+    timeLimitMs: input.timeLimitMs,
+  });
+  const plan = buildPlan(input, matchMinutes, goalkeepers, goalkeeperIds, result.groups);
+  plan.optimal = result.optimal;
+  plan.alternatives = result.alternatives;
+  return plan;
 }
 
 function validatePins(pinned: Record<string, string>, formation: Formation, players: Player[]): void {
@@ -184,248 +121,6 @@ function validatePins(pinned: Record<string, string>, formation: Formation, play
   }
 }
 
-function optimise(
-  players: Player[],
-  slots: Slot[],
-  units: Unit[],
-  matchMinutes: number,
-  {
-    pins,
-    strict,
-    seed,
-    restarts: baseRestarts,
-    initial,
-  }: { pins?: Pins; strict: boolean; seed?: number; restarts: number; initial?: GroupState[] },
-): { solved: Solved[]; cost: number } {
-  const cache = new Map<string, GroupSolution>();
-  const jitter = seed === undefined ? undefined : (playerId: string, slotId: string) => JITTER * hash01(seed, playerId, slotId);
-  const evaluate = (state: GroupState): GroupSolution => {
-    const key =
-      state.slots.map((s) => s.id).sort().join(',') + '|' + state.members.map((m) => m.id).sort().join(',');
-    let hit = cache.get(key);
-    if (!hit) {
-      const segments = segmentLengths(state.members.length, matchMinutes);
-      hit = solveGroup(state.members, state.slots, segments, { pins, strict, jitter });
-      cache.set(key, hit);
-    }
-    return hit;
-  };
-
-  // A cheap lower bound on a group's cost, to skip swaps that cannot be an improvement without
-  // solving the groups. Each member plays at least `matchMinutes - longest segment` minutes, each at
-  // no less than their cheapest slot in the group; a pin that cannot be kept adds a violation.
-  const playerIndex = new Map(players.map((p, i) => [p.id, i]));
-  const slotIndex = new Map(slots.map((s, i) => [s.id, i]));
-  const penTable = new Float64Array(players.length * slots.length);
-  players.forEach((p, i) =>
-    slots.forEach((s, j) => {
-      // the same per-minute cost as solveGroup
-      penTable[i * slots.length + j] = penalty(p, s.role) + (jitter?.(p.id, s.id) ?? 0);
-    }),
-  );
-  const minMinutes = new Map<number, number>();
-  const lowerBound = (state: GroupState): number => {
-    const g = state.members.length;
-    let played = minMinutes.get(g);
-    if (played === undefined) {
-      played = g === 1 ? matchMinutes : matchMinutes - Math.max(...segmentLengths(g, matchMinutes));
-      minMinutes.set(g, played);
-    }
-    let total = 0;
-    for (const m of state.members) {
-      const row = playerIndex.get(m.id)! * slots.length;
-      let cheapest = Infinity;
-      for (const s of state.slots) cheapest = Math.min(cheapest, penTable[row + slotIndex.get(s.id)!]);
-      total += cheapest;
-    }
-    return played * total + (pins && breaksPin(state, pins) ? PIN_VIOLATION : 0);
-  };
-  /**
-   * True when the swap to (na, nb) certainly cannot lower the cost of groups a and b, so it need not be
-   * solved. Only used for groups solved exactly: their cost does not depend on member order, so skipping
-   * a solve never changes which moves the search makes.
-   */
-  const cannotImprove = (na: GroupState, nb: GroupState, current: number): boolean => {
-    if (!solvesExactly(na.members.length, strict) || !solvesExactly(nb.members.length, strict)) return false;
-    const bound = lowerBound(na) + lowerBound(nb);
-    // The relative margin absorbs floating-point rounding, so a real improvement is never skipped.
-    return bound >= current + 1e-9 * Math.max(1, Math.abs(current));
-  };
-
-  const rand = mulberry32(seed === undefined ? 1 : 1000 + seed);
-  let best: { states: GroupState[]; cost: number } | undefined;
-
-  const restarts = restartsFor(Math.max(...units.map((u) => u.count)), baseRestarts);
-  // With line rotation a slot may only move to another group in the same line.
-  const sameLine = (a: GroupState, b: GroupState) => a.line === b.line;
-  for (let r = 0; r < restarts; r++) {
-    // Slots in pitch order (attack to defence, left to right) for the first start, shuffled afterwards.
-    const orderedSlots = [...slots].sort((a, b) => a.y - b.y || a.x - b.x);
-    const slotPool = r === 0 ? orderedSlots : shuffle(slots, rand);
-    const taken = new Set<string>();
-    // Pinned players start in the same group as their slot; everyone else fills the gaps.
-    const playerById = new Map(players.map((p) => [p.id, p]));
-    const free = shuffle(
-      players.filter((p) => !pins?.byPlayer.has(p.id)),
-      rand,
-    );
-    const states: GroupState[] = [];
-    // the first start can be a known good arrangement (e.g. the like-for-like plan)
-    if (r === 0 && initial) {
-      states.push(...initial.map((g) => ({ ...g, slots: [...g.slots], members: [...g.members] })));
-    }
-    for (const { count, line } of r === 0 && initial ? [] : units) {
-      const slotCount = count === 1 ? 1 : count - 1;
-      const groupSlots = slotPool
-        .filter((s) => !taken.has(s.id) && (line === undefined || lineOf(s.role) === line))
-        .slice(0, slotCount);
-      groupSlots.forEach((s) => taken.add(s.id));
-      const members = groupSlots.flatMap((s) => {
-        const id = pins?.bySlot.get(s.id);
-        return id === undefined ? [] : [playerById.get(id)!];
-      });
-      while (members.length < count) members.push(free.pop()!);
-      states.push({ slots: groupSlots, members, line });
-    }
-    const costs = states.map((s) => evaluate(s).cost);
-    let total = costs.reduce((a, b) => a + b, 0);
-
-    let improved = true;
-    while (improved) {
-      improved = false;
-      for (let a = 0; a < states.length; a++) {
-        for (let b = a + 1; b < states.length; b++) {
-          const slotsMayMove = sameLine(states[a], states[b]);
-          const moves: ((x: GroupState, y: GroupState, i: number, j: number) => [GroupState, GroupState])[] = slotsMayMove
-            ? [swapMembers, swapSlots]
-            : [swapMembers];
-          if (pins && slotsMayMove) {
-            // A pinned slot only moves together with its pinned player.
-            const tryMove = (na: GroupState, nb: GroupState) => {
-              if (cannotImprove(na, nb, costs[a] + costs[b])) return;
-              const ca = evaluate(na).cost;
-              const cb = evaluate(nb).cost;
-              if (ca + cb < costs[a] + costs[b] - 1e-9) {
-                total += ca + cb - costs[a] - costs[b];
-                states[a] = na;
-                states[b] = nb;
-                costs[a] = ca;
-                costs[b] = cb;
-                improved = true;
-              }
-            };
-            for (let i = 0; i < states[a].slots.length; i++) {
-              for (let j = 0; j < states[b].slots.length; j++) {
-                const pinnedA = pins.bySlot.get(states[a].slots[i].id);
-                const pinnedB = pins.bySlot.get(states[b].slots[j].id);
-                if (pinnedA === undefined && pinnedB === undefined) continue;
-                const us = pinnedA === undefined ? states[a].members.map((_, u) => u) : [states[a].members.findIndex((m) => m.id === pinnedA)];
-                const vs = pinnedB === undefined ? states[b].members.map((_, v) => v) : [states[b].members.findIndex((m) => m.id === pinnedB)];
-                for (const u of us) {
-                  for (const v of vs) {
-                    if (u < 0 || v < 0) continue;
-                    const [sa, sb] = swapSlots(states[a], states[b], i, j);
-                    const [na, nb] = swapMembers(sa, sb, u, v);
-                    tryMove(na, nb);
-                  }
-                }
-              }
-            }
-          }
-          moves.forEach((move, moveIndex) => {
-            const sizeA = moveIndex === 0 ? states[a].members.length : states[a].slots.length;
-            const sizeB = moveIndex === 0 ? states[b].members.length : states[b].slots.length;
-            for (let i = 0; i < sizeA; i++) {
-              for (let j = 0; j < sizeB; j++) {
-                const [na, nb] = move(states[a], states[b], i, j);
-                if (cannotImprove(na, nb, costs[a] + costs[b])) continue;
-                const ca = evaluate(na).cost;
-                const cb = evaluate(nb).cost;
-                if (ca + cb < costs[a] + costs[b] - 1e-9) {
-                  total += ca + cb - costs[a] - costs[b];
-                  states[a] = na;
-                  states[b] = nb;
-                  costs[a] = ca;
-                  costs[b] = cb;
-                  improved = true;
-                }
-              }
-            }
-          });
-        }
-      }
-    }
-    if (!best || total < best.cost - 1e-9) best = { states: states.map((s) => ({ ...s })), cost: total };
-  }
-
-  if (best!.cost >= PIN_VIOLATION) throw new Error('Could not plan around the pinned starters');
-  return { solved: best!.states.map((state) => ({ state, solution: evaluate(state) })), cost: best!.cost };
-}
-
-/** Whether every way of playing this group breaks a pin: a pinned member without their slot, or a pinned slot without its player. */
-function breaksPin(state: GroupState, pins: Pins): boolean {
-  for (const m of state.members) {
-    const slotId = pins.byPlayer.get(m.id);
-    if (slotId !== undefined && !state.slots.some((s) => s.id === slotId)) return true;
-  }
-  for (const s of state.slots) {
-    const playerId = pins.bySlot.get(s.id);
-    if (playerId !== undefined && !state.members.some((m) => m.id === playerId)) return true;
-  }
-  return false;
-}
-
-function swapMembers(a: GroupState, b: GroupState, i: number, j: number): [GroupState, GroupState] {
-  const ma = [...a.members];
-  const mb = [...b.members];
-  [ma[i], mb[j]] = [mb[j], ma[i]];
-  return [{ ...a, members: ma }, { ...b, members: mb }];
-}
-
-function swapSlots(a: GroupState, b: GroupState, i: number, j: number): [GroupState, GroupState] {
-  const sa = [...a.slots];
-  const sb = [...b.slots];
-  [sa[i], sb[j]] = [sb[j], sa[i]];
-  return [{ ...a, slots: sa }, { ...b, slots: sb }];
-}
-
-function segmentLengths(groupSize: number, matchMinutes: number): number[] {
-  if (groupSize === 1) return [matchMinutes];
-  const bounds = segmentBounds(groupSize, matchMinutes);
-  return bounds.slice(1).map((end, i) => end - bounds[i]);
-}
-
-/** Per-minute noise added when a seed is given. A whole match of it stays below one minute at "OK". */
-const JITTER = 0.0004;
-
-function hash01(seed: number, a: string, b: string): number {
-  let h = 2166136261 ^ seed;
-  for (const ch of `${a}|${b}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  h ^= h >>> 15;
-  h = Math.imul(h, 2246822519);
-  h ^= h >>> 13;
-  return (h >>> 0) / 4294967296;
-}
-
-function mulberry32(seed: number): () => number {
-  let a = seed;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function shuffle<T>(items: T[], rand: () => number): T[] {
-  const out = [...items];
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
-}
-
 // --- plan assembly ------------------------------------------------------------------------
 
 function buildPlan(
@@ -433,7 +128,7 @@ function buildPlan(
   matchMinutes: number,
   goalkeepers: Plan['goalkeepers'],
   goalkeeperIds: string[],
-  solved: { state: GroupState; solution: GroupSolution }[],
+  solved: SolvedGroup[],
 ): Plan {
   const { formation, players } = input;
   const gkSlotId = slotGoalkeeper(formation);
@@ -443,7 +138,7 @@ function buildPlan(
   const groups: PlanGroup[] = [];
 
   // Stable group order: top-left of the pitch first.
-  const sorted = [...solved].sort((a, b) => firstSlotKey(a.state.slots) - firstSlotKey(b.state.slots));
+  const sorted = [...solved].sort((a, b) => firstSlotKey(a.slots) - firstSlotKey(b.slots));
   sorted.forEach(({ solution }, index) => {
     const { order, assignments } = solution;
     const g = order.length;
@@ -499,6 +194,8 @@ function buildPlan(
     minutes: {},
     fit: { preferred: 0, ok: 0, emergency: 0, unsuited: 0 },
     warnings: [],
+    optimal: true,
+    alternatives: 1,
   };
   plan.minutes = playingMinutes(plan, players);
   plan.fit = fitMinutes(plan, formation, players);

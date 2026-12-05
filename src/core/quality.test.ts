@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getFormation } from './formations';
 import { generatePlan } from './generate';
+import { SHIFT_COST } from './groupSolver';
 import { lineupAt } from './plan';
 import { ROLES, type Player, type Rating, type Role } from './types';
 
@@ -90,19 +91,20 @@ describe('priorities', () => {
     for (const sub of plan.substitutions) expect(sub.moves).toEqual([]);
   });
 
-  it('shifts teammates only to avoid positions rated "no" or "emergency"', () => {
+  it('shifts teammates only when that is worth more than the shifts cost', () => {
+    // a shift costs as much as 15 player-minutes at "OK" instead of "preferred"
+    const score = (plan: ReturnType<typeof generatePlan>) =>
+      plan.fit.unsuited * 1e9 + plan.fit.emergency * 1e5 + plan.fit.ok + SHIFT_COST * plan.substitutions.reduce((a, s) => a + s.moves.length, 0);
     let found = false;
     for (let seed = 1; seed <= 60 && !found; seed++) {
       const players = specialists(14, seed * 13, 0.08);
       const strict = generatePlan({ formation, players, strictSwaps: true });
       const flexible = generatePlan({ formation, players });
-      // never worse, and every plan that moves somebody is better where it counts
+      // never worse, and every plan that moves somebody is better overall
       expect(flexible.fit.unsuited).toBeLessThanOrEqual(strict.fit.unsuited);
-      const moved = flexible.substitutions.some((s) => s.moves.length > 0);
-      if (moved) {
-        expect(
-          flexible.fit.unsuited < strict.fit.unsuited || flexible.fit.unsuited + flexible.fit.emergency < strict.fit.unsuited + strict.fit.emergency,
-        ).toBe(true);
+      expect(score(flexible)).toBeLessThanOrEqual(score(strict));
+      if (flexible.substitutions.some((s) => s.moves.length > 0)) {
+        expect(score(flexible)).toBeLessThan(score(strict));
         found = true;
       }
     }
@@ -110,7 +112,7 @@ describe('priorities', () => {
   });
 
   it('keeps playing time equal even if ratings would be better with an uneven split', () => {
-    const plan = generatePlan({ formation, players: specialists(14, 2), rotation: 'equal' });
+    const plan = generatePlan({ formation, players: specialists(14, 2) });
     const minutes = Object.entries(plan.minutes).filter(([id]) => id !== 'gk').map(([, m]) => m);
     expect(Math.max(...minutes) - Math.min(...minutes)).toBeLessThanOrEqual(8); // 67 vs 60 minutes (3/4 vs 2/3)
   });

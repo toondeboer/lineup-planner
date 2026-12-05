@@ -1,28 +1,28 @@
-import { useState } from 'react';
-import { FORMATIONS, ROLES, chooseGoalkeepers, describeRotation, getFormation, newGuest, type Role } from '../../core';
+import { router } from 'expo-router';
+import { FORMATIONS, chooseGoalkeepers, describeRotation, type Rating, type Role } from '../../core';
 import { availablePlayers, newId, useStore } from '../../state/store';
-import { Button, Card, Chip, Grow, Heading, Muted, Row, Screen, Text, TextField, Title } from '../../ui/components';
-import { ROLE_NAMES } from '../../ui/roles';
+import { Button, Card, Chip, Grow, Heading, Muted, Row, Screen, Text, Title } from '../../ui/components';
+import { RATING_LABELS, ROLE_NAMES } from '../../ui/roles';
 
 export default function MatchScreen() {
   const squad = useStore((s) => s.squad);
   const match = useStore((s) => s.match);
   const toggleAvailable = useStore((s) => s.toggleAvailable);
   const setAll = useStore((s) => s.setAllAvailable);
-  const addGuest = useStore((s) => s.addGuest);
-  const removeGuest = useStore((s) => s.removeGuest);
   const setFormation = useStore((s) => s.setFormation);
   const toggleGoalkeeper = useStore((s) => s.toggleGoalkeeper);
   const setStrictSwaps = useStore((s) => s.setStrictSwaps);
-  const setRotation = useStore((s) => s.setRotation);
+  const setTempRating = useStore((s) => s.setTempRating);
+  const clearTempRatings = useStore((s) => s.clearTempRatings);
 
-  const [guestName, setGuestName] = useState('');
-  const [guestPosition, setGuestPosition] = useState<Role | 'ANY'>('ANY');
-  const [saveGuest, setSaveGuest] = useState(false);
-
+  const regulars = squad.filter((p) => !p.isGuest);
+  const guests = squad.filter((p) => p.isGuest);
   const players = availablePlayers(squad, match);
   const keepers = match.goalkeeperIds.length ? match.goalkeeperIds : players.length ? chooseGoalkeepers(players) : [];
-  const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? id;
+  const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? squad.find((p) => p.id === id)?.name ?? id;
+  const tempRatings = Object.entries(match.tempRatings ?? {}).flatMap(([playerId, ratings]) =>
+    Object.entries(ratings).map(([role, rating]) => ({ playerId, role: role as Role, rating: rating as Rating })),
+  );
 
   return (
     <Screen>
@@ -30,13 +30,13 @@ export default function MatchScreen() {
 
       <Card>
         <Heading>Who is playing?</Heading>
-        {squad.length === 0 && <Muted>Add players on the Squad tab first.</Muted>}
+        {regulars.length === 0 && <Muted>Add players on the Squad tab first.</Muted>}
         <Row>
-          {squad.map((p) => (
+          {regulars.map((p) => (
             <Chip key={p.id} label={p.name} selected={match.availableIds.includes(p.id)} onPress={() => toggleAvailable(p.id)} />
           ))}
         </Row>
-        {squad.length > 0 && (
+        {regulars.length > 0 && (
           <Row>
             <Button label="Everyone" kind="secondary" onPress={() => setAll(true)} />
             <Button label="Nobody" kind="secondary" onPress={() => setAll(false)} />
@@ -46,33 +46,36 @@ export default function MatchScreen() {
 
       <Card>
         <Heading>Guests</Heading>
-        {match.guests.map((g) => (
-          <Row key={g.id} justify="space-between">
-            <Grow>
-              <Text>{g.name}</Text>
-            </Grow>
-            <Button label={`Remove ${g.name}`} kind="secondary" onPress={() => removeGuest(g.id)} />
+        <Muted>
+          {guests.length === 0
+            ? 'Add the people who join now and then. They are saved, so next time you only tap their name.'
+            : 'Tap the guests who join this match.'}
+        </Muted>
+        {guests.length > 0 && (
+          <Row>
+            {guests.map((p) => (
+              <Chip key={p.id} label={p.name} selected={match.availableIds.includes(p.id)} onPress={() => toggleAvailable(p.id)} />
+            ))}
           </Row>
-        ))}
-        <TextField label="Guest name" value={guestName} onChangeText={setGuestName} />
-        <Muted>Usual position</Muted>
-        <Row>
-          {(['ANY', ...ROLES] as const).map((r) => (
-            <Chip key={r} label={r === 'ANY' ? 'Any' : ROLE_NAMES[r]} selected={guestPosition === r} onPress={() => setGuestPosition(r)} />
-          ))}
-        </Row>
-        <Row>
-          <Chip label="Save to squad" selected={saveGuest} onPress={() => setSaveGuest(!saveGuest)} />
-        </Row>
-        <Button
-          label="Add guest"
-          disabled={guestName.trim().length === 0}
-          onPress={() => {
-            addGuest(newGuest(newId(), guestName.trim(), guestPosition), saveGuest);
-            setGuestName('');
-          }}
-        />
+        )}
+        <Button label="Add guest" kind="secondary" onPress={() => router.push(`/player/${newId()}?guest=1`)} />
       </Card>
+
+      {tempRatings.length > 0 && (
+        <Card>
+          <Heading>Ratings for this match</Heading>
+          <Muted>Set on the Plan tab to fill an open position. They only count for this match.</Muted>
+          {tempRatings.map(({ playerId, role, rating }) => (
+            <Row key={`${playerId}-${role}`} justify="space-between" wrap={false}>
+              <Grow>
+                <Text>{`${nameOf(playerId)} · ${ROLE_NAMES[role]}: ${RATING_LABELS[rating]}`}</Text>
+              </Grow>
+              <Button label="Remove" kind="secondary" onPress={() => setTempRating(playerId, role, undefined)} />
+            </Row>
+          ))}
+          <Button label="Clear all" kind="secondary" onPress={clearTempRatings} />
+        </Card>
+      )}
 
       <Card>
         <Heading>Formation</Heading>
@@ -98,24 +101,10 @@ export default function MatchScreen() {
       </Card>
 
       <Card>
-        <Heading>Rotation groups</Heading>
-        <Muted>
-          {match.rotation === 'equal'
-            ? 'Playing time is shared as equally as possible; a group may mix players from different lines.'
-            : 'Each group stays within one line (defence, midfield, attack), so players can arrange their own swaps. Where possible all groups swap at the same moments; someone may play the whole match to make that work.'}
-        </Muted>
-        <Row>
-          <Chip label="Per line" selected={match.rotation !== 'equal'} onPress={() => setRotation('lines')} />
-          <Chip label="Most equal time" selected={match.rotation === 'equal'} onPress={() => setRotation('equal')} />
-        </Row>
-      </Card>
-
-      <Card>
         <Heading>Substitutions</Heading>
         <Muted>
-          If a substitution would otherwise put someone in a position they cannot play, a teammate in the same group
-          may shift position. Choose like-for-like if the substitute must
-          always take the exact position of the player going off.
+          A teammate may shift position at a substitution when that keeps players in their preferred positions for
+          longer. Choose like-for-like if the substitute must always take the exact position of the player going off.
         </Muted>
         <Row>
           <Chip label="Teammates may shift" selected={!match.strictSwaps} onPress={() => setStrictSwaps(false)} />
@@ -125,12 +114,7 @@ export default function MatchScreen() {
 
       <Card>
         <Heading>{`${players.length} players`}</Heading>
-        <Muted>
-          {describeRotation(players.length, keepers.length || 1, {
-            formation: getFormation(match.formationId),
-            rotation: match.rotation,
-          })}
-        </Muted>
+        <Muted>{describeRotation(players.length, keepers.length || 1)}</Muted>
       </Card>
     </Screen>
   );

@@ -10,12 +10,13 @@ _Last reviewed: 2026-12-05._
 A working, tested MVP for one amateur 11-a-side team with unlimited substitutions:
 
 - **Squad**: players rated 0–3 for each of 12 positions, stored on the device (AsyncStorage, or localStorage on web).
-- **Match setup**: availability, guests (rated quickly from one usual position), 14 formations, choosing keepers
+- **Match setup**: availability, saved guests picked per match, 14 formations, choosing keepers
   manually or automatically, and a like-for-like / teammates-may-shift switch.
-- **Planner** (`src/core`, pure TypeScript): rotation groups that stay within defence, midfield or attack by
-  default (or span lines for the most equal time); fairest rotation groups → fewest minutes at "no" → at "emergency" → at
-  "OK" → fewest position shifts. Exact per-group solvers plus a local search across groups. Also pinned starters,
-  seeded "Recalculate" and a position-fit summary.
+- **Planner** (`src/core`, pure TypeScript): the best possible plan, not a heuristic. Priorities: most equal
+  playing time → fewest minutes at "no" → at "emergency" → minutes at "OK" against position shifts (a shift costs
+  as much as 15 OK-minutes). Search: branch and bound over rotation templates, with an exact
+  Hungarian assignment of players per template (`src/core/solver.ts`). Also pinned starters, "show another
+  equally good plan", temporary per-match ratings for open positions, and a position-fit summary.
 - **Plan screen**: pitch with group colours, a tap to pin a starter, substitutions, bench at kick-off and minutes per player.
 - **Sharing**: PNG of the starting XI plus a WhatsApp-formatted message (Web Share API, native share sheet, `wa.me`).
 - **Quality**: 143 unit tests on the core, a Playwright smoke test of the web build, CI (typecheck, tests, e2e)
@@ -67,7 +68,7 @@ Still open from the README status table: image sharing on a phone, and everythin
 - [ ] **Squad editing UX** (M / S):
   - quick-rating presets for squad players (reuse `quickRatings`) instead of 12 × 4 taps
   - confirm before removing a player, then undo
-  - edit a guest's ratings and promote a guest to the squad afterwards
+  - [x] edit a guest's ratings and promote a guest to the squad afterwards (guests are saved squad members)
   - search and sort when the squad grows past about 20
 - [ ] **Better warnings** (M / S). Surface "emergency" minutes per player (not only "no"). Suggest the single rating
   change that would remove a warning ("rate Bram OK at RB to fix 2 warnings").
@@ -105,7 +106,7 @@ Still open from the README status table: image sharing on a phone, and everythin
   - makes the plan in a deferred render (`useDeferredValue`) and shows "Updating the plan…" meanwhile
 
 - [x] **Performance budget test** (M / S). `src/core/performance.test.ts` fails when a worst-case squad (11–20
-  outfield players, pins, recalculate) takes more than 1 s, in both rotation modes. Tighten the budget once
+  outfield players, pins, recalculate) takes more than 1 s or doesn't finish its search. Tighten the budget once
   the planner is faster.
 - [x] **Make the "equal" rotation faster** (M / M). Pinning three starters with 12 outfield players went from
   ~1.1 s to ~190 ms, 12 outfield players from ~390 ms to ~80 ms, and the per-line rotation from up to 58 ms to
@@ -116,10 +117,13 @@ Still open from the README status table: image sharing on a phone, and everythin
   - skipping the second (position-change) search when no group can change positions, e.g. two groups of 6
   - skipping candidate swaps whose cheap lower bound shows they cannot improve the plan, for groups that are
     solved exactly
-- [ ] **Time the planner on a phone** (M / S). Time `generatePlan` on a mid-range Android device (Hermes, no JIT),
-  the "equal" rotation with pins first. If it still blocks noticeably, move it off the JS thread (a Web Worker on
-  web). The groups of 5 with position changes (13 outfield players, ~120 ms) are now the slowest unpinned case:
-  their solver only tries a few sit-out orders, so the lower-bound skip does not apply to them.
+- [x] **Exact planner, never blocking** (H / L). The planner now finds the optimum (branch and bound + Hungarian
+  algorithm) and runs in slices from `usePlan`, so the UI stays responsive. On a laptop the worst case is
+  ~200 ms. With `node --jitless scripts/bench-planner.mjs` (close to Hermes) the demo squad is ≤ ~550 ms in every
+  formation, and random squads with many "no" ratings reach ~2 s.
+- [ ] **Time the planner on a phone** (M / S). Run the bench cases in a dev build on a mid-range iPhone and Android
+  device. If the worst cases are still slow, tighten the lower bounds for the "utility player" patterns of groups of 5
+  and 6.
 
 ### Code quality and architecture
 
@@ -128,10 +132,8 @@ Still open from the README status table: image sharing on a phone, and everythin
 - [ ] **Remove hard-coded 11-a-side** (H / M; required for match formats). `OUTFIELD_SLOTS = 10` is used in
   `groups.ts`, `summary.ts` and `generate.ts`. Derive it from the formation instead, add formations per team size,
   and parameterise the group sizing (`2 * OUTFIELD_SLOTS` limit).
-- [ ] **Split `generate.ts`** (M / S). It holds goalkeeper choice, validation, the local search, the RNG helpers and
-  plan assembly with derived stats. Move them to `search.ts`, `random.ts` and `planStats.ts` (minutes, fit,
-  warnings). The pin-aware move in `optimise` copies the accept-move logic of the generic moves; extract a shared
-  `tryMove`.
+- [ ] **Split `generate.ts`** (M / S). The search moved to `solver.ts`; `generate.ts` still holds goalkeeper choice,
+  validation and plan assembly with derived stats. Move the stats to `planStats.ts` (minutes, fit, warnings).
 - [ ] **Split the Plan screen** (M / S). The pitch markers are shared now (`pitchMarkers` in `src/ui/Pitch.tsx`,
   `pitch.fullTime` token). Still open: split `plan.tsx` into `FitSummary`, `SubstitutionList`, `MinutesList` and
   `PinPicker` under `src/ui/plan/`.

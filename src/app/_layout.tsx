@@ -3,6 +3,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { DesignProvider, useAppFonts, useTheme } from '../design';
+import { useStore } from '../state/store';
 import { useSync } from '../sync/useSync';
 
 // keep the splash screen up until the fonts are ready, so text never jumps from one font to another
@@ -10,6 +11,7 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
   useSync();
+  useAdoptMatchGuests();
   const [fontsLoaded, fontError] = useAppFonts();
   const ready = fontsLoaded || fontError !== null;
   useEffect(() => {
@@ -21,6 +23,18 @@ export default function RootLayout() {
       <AppStack />
     </DesignProvider>
   );
+}
+
+/**
+ * Older versions of the app (still used by other coaches of a shared team) could add guests to the
+ * match only. Those become saved guests, so they can be picked again next week.
+ */
+function useAdoptMatchGuests() {
+  const legacyGuests = useStore((s) => (s.match.guests ?? []).length);
+  const adopt = useStore((s) => s.adoptMatchGuests);
+  useEffect(() => {
+    if (legacyGuests > 0) adopt();
+  }, [legacyGuests, adopt]);
 }
 
 function AppStack() {

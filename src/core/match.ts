@@ -1,5 +1,4 @@
-import type { Rotation } from './generate';
-import type { Player } from './types';
+import type { Player, Rating, Role } from './types';
 
 /** The setup of the upcoming match. Shared between the app and the team server. */
 export interface MatchState {
@@ -16,8 +15,13 @@ export interface MatchState {
   seed: number;
   /** Only like-for-like swaps: nobody changes position at a substitution. */
   strictSwaps: boolean;
-  /** Rotation groups per line (defence, midfield, attack), or the most equal playing time. */
-  rotation: Rotation;
+  /**
+   * @deprecated Ignored: rotation groups always give the most equal playing time. Kept so teams shared
+   * with older versions of the app (which still send it) keep syncing.
+   */
+  rotation: 'lines' | 'equal';
+  /** Ratings for this match only, on top of the player's own: player id -> role -> rating. */
+  tempRatings: Record<string, Partial<Record<Role, Rating>>>;
 }
 
 export const emptyMatch: MatchState = {
@@ -28,10 +32,11 @@ export const emptyMatch: MatchState = {
   pinned: {},
   seed: 0,
   strictSwaps: false,
-  rotation: 'lines',
+  rotation: 'equal',
+  tempRatings: {},
 };
 
-/** Removes a player from the match (availability, guests, keeper choice and pins). */
+/** Removes a player from the match (availability, guests, keeper choice, pins and temporary ratings). */
 export function withoutPlayer(match: MatchState, id: string): MatchState {
   return {
     ...match,
@@ -39,5 +44,12 @@ export function withoutPlayer(match: MatchState, id: string): MatchState {
     guests: match.guests.filter((p) => p.id !== id),
     goalkeeperIds: match.goalkeeperIds.filter((p) => p !== id),
     pinned: Object.fromEntries(Object.entries(match.pinned).filter(([, p]) => p !== id)),
+    tempRatings: Object.fromEntries(Object.entries(match.tempRatings ?? {}).filter(([p]) => p !== id)),
   };
+}
+
+/** The player with this match's temporary ratings applied. */
+export function withTempRatings(player: Player, match: Pick<MatchState, 'tempRatings'>): Player {
+  const temp = match.tempRatings?.[player.id];
+  return temp ? { ...player, ratings: { ...player.ratings, ...temp } } : player;
 }

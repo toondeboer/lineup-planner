@@ -57,6 +57,10 @@ export interface Plan {
   /** Player-minutes at each rating of the position played (goalkeepers included). */
   fit: Record<'preferred' | 'ok' | 'emergency' | 'unsuited', number>;
   warnings: PlanWarning[];
+  /** No plan scores better (the search finished within its time limit). */
+  optimal: boolean;
+  /** How many equally good plans there are to choose from with "recalculate" (capped). */
+  alternatives: number;
 }
 
 /** Slot id -> player id on the pitch at the given minute (substitutions at that minute applied). */
@@ -71,6 +75,22 @@ export function lineupAt(plan: Plan, minute: number): Record<string, string> {
     for (const move of sub.moves) lineup[move.toSlotId] = move.playerId;
   }
   return lineup;
+}
+
+/**
+ * The groups that rotate (full-time players are groups of one in `plan.groups`). The index in this list
+ * is the group's number for colours and letters.
+ */
+export function rotationGroups(plan: Plan): PlanGroup[] {
+  return plan.groups.filter((g) => g.memberIds.length > 1);
+}
+
+/** The number of the rotation group a player or slot belongs to (see `rotationGroups`), if any. */
+export function rotationGroupOf(plan: Plan, { playerId, slotId }: { playerId?: string; slotId?: string }): number | undefined {
+  const index = rotationGroups(plan).findIndex(
+    (g) => (playerId !== undefined && g.memberIds.includes(playerId)) || (slotId !== undefined && g.slotIds.includes(slotId)),
+  );
+  return index < 0 ? undefined : index;
 }
 
 export function slotGoalkeeper(formation: Formation): string {

@@ -1,8 +1,8 @@
 import type { RefObject } from 'react';
 import { View } from 'react-native';
 import Svg, { Circle, G, Line, Rect, Text as SvgText } from 'react-native-svg';
-import type { Formation, Plan, Player } from '../core';
-import { groupColor, lightTheme, useTheme, type Theme } from '../design';
+import { rotationGroupOf, type Formation, type Plan, type Player } from '../core';
+import { groupColor, groupLetter, lightTheme, useTheme, type Theme } from '../design';
 import { componentTokens, type ComponentTokens } from '../design/tokens/components';
 
 type PitchTheme = Theme & { component: ComponentTokens };
@@ -15,11 +15,21 @@ export interface PitchMarker {
   pinned?: boolean;
   /** Small label under the name, e.g. "off 23'". */
   note?: string;
+  /** Text in the disc for a bench marker (the group letter, or GK). */
+  badge?: string;
 }
 
 export const PITCH_WIDTH = 100;
 export const PITCH_HEIGHT = 130;
 const STRIPES = 8;
+/** Bench strip below the pitch: markers per row, and the height of a row and of the strip's title. */
+const BENCH_PER_ROW = 5;
+const BENCH_ROW = 20;
+const BENCH_TITLE = 8;
+
+function benchHeight(count: number): number {
+  return count === 0 ? 0 : 2 + BENCH_TITLE + Math.ceil(count / BENCH_PER_ROW) * BENCH_ROW;
+}
 
 export function shortName(name: string, max = 11): string {
   return name.length > max ? `${name.slice(0, max - 1)}…` : name;
@@ -33,8 +43,6 @@ export function pitchMarkers(
   options: { pinned?: Record<string, string | undefined>; notes?: boolean } = {},
 ): Record<string, PitchMarker> {
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? id;
-  const groupOfSlot = new Map<string, number>();
-  plan.groups.forEach((g, i) => g.slotIds.forEach((s) => groupOfSlot.set(s, i)));
   const firstOff = new Map<string, number>();
   for (const sub of plan.substitutions) if (!firstOff.has(sub.offId)) firstOff.set(sub.offId, sub.minute);
 
@@ -43,12 +51,28 @@ export function pitchMarkers(
     const id = plan.starting[slot.id];
     markers[slot.id] = {
       name: nameOf(id),
-      group: groupOfSlot.get(slot.id),
+      group: rotationGroupOf(plan, { slotId: slot.id }),
       pinned: options.pinned?.[slot.id] !== undefined,
       note: options.notes && firstOff.has(id) ? `off ${firstOff.get(id)}'` : undefined,
     };
   }
   return markers;
+}
+
+/** The players on the bench at kick-off, in their group's colour, with the minute they come on. */
+export function benchMarkers(plan: Plan, players: Player[]): PitchMarker[] {
+  const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? id;
+  const keepers = new Set(plan.goalkeepers.map((g) => g.playerId));
+  return plan.startingBench.map((id) => {
+    const group = rotationGroupOf(plan, { playerId: id });
+    const on = plan.substitutions.find((s) => s.onId === id)?.minute;
+    return {
+      name: nameOf(id),
+      group,
+      badge: keepers.has(id) ? 'GK' : group === undefined ? '' : groupLetter(group),
+      note: on === undefined ? undefined : `on ${on}'`,
+    };
+  });
 }
 
 const exportTheme: PitchTheme = { ...lightTheme, component: componentTokens(lightTheme) };
@@ -61,6 +85,7 @@ const exportTheme: PitchTheme = { ...lightTheme, component: componentTokens(ligh
 export function Pitch({
   formation,
   markers,
+  bench = [],
   selectedSlot,
   onSlotPress,
   title,
@@ -69,6 +94,8 @@ export function Pitch({
 }: {
   formation: Formation;
   markers: Record<string, PitchMarker | undefined>;
+  /** Players on the bench at kick-off, shown in a strip below the pitch. */
+  bench?: PitchMarker[];
   selectedSlot?: string;
   onSlotPress?: (slotId: string) => void;
   title?: string;
@@ -81,10 +108,11 @@ export function Pitch({
   const m = t.component.pitchMarker;
   const font = t.font.svg;
   const stripeHeight = PITCH_HEIGHT / STRIPES;
+  const height = PITCH_HEIGHT + benchHeight(bench.length);
 
   return (
-    <View style={{ width: '100%', aspectRatio: PITCH_WIDTH / PITCH_HEIGHT }}>
-      <Svg ref={svgRef} width="100%" height="100%" viewBox={`0 0 ${PITCH_WIDTH} ${PITCH_HEIGHT}`}>
+    <View style={{ width: '100%', aspectRatio: PITCH_WIDTH / height }}>
+      <Svg ref={svgRef} width="100%" height="100%" viewBox={`0 0 ${PITCH_WIDTH} ${height}`}>
         <Rect x={0} y={0} width={PITCH_WIDTH} height={PITCH_HEIGHT} fill={pitch.grass} rx={2} />
         {Array.from({ length: STRIPES }, (_, i) =>
           i % 2 ? <Rect key={i} x={0} y={i * stripeHeight} width={PITCH_WIDTH} height={stripeHeight} fill={pitch.stripe} /> : null,
@@ -143,6 +171,37 @@ export function Pitch({
             </G>
           );
         })}
+        {bench.length > 0 ? (
+          <G accessibilityLabel={`Bench at kick-off: ${bench.map((b) => b.name).join(', ')}`}>
+            <Rect x={0} y={PITCH_HEIGHT + 2} width={PITCH_WIDTH} height={benchHeight(bench.length) - 2} fill={pitch.stripe} rx={2} />
+            <SvgText fontFamily={font} x={4} y={PITCH_HEIGHT + 2 + BENCH_TITLE - 2.5} fontSize={m.nameFontSize} fontWeight="bold" fill={pitch.label}>
+              Bench
+            </SvgText>
+            {bench.map((marker, i) => {
+              const row = Math.floor(i / BENCH_PER_ROW);
+              const inRow = Math.min(BENCH_PER_ROW, bench.length - row * BENCH_PER_ROW);
+              const cx = (PITCH_WIDTH * ((i % BENCH_PER_ROW) + 1)) / (inRow + 1);
+              const cy = PITCH_HEIGHT + 2 + BENCH_TITLE + row * BENCH_ROW + 6;
+              const fullTime = marker.group === undefined;
+              return (
+                <G key={i}>
+                  <Circle cx={cx} cy={cy} r={m.radius} fill={groupColor(t, marker.group)} stroke={pitch.markerRing} strokeWidth={m.ringWidth} />
+                  <SvgText fontFamily={font} x={cx} y={cy + 1.3} fontSize={m.roleFontSize} fontWeight="bold" fill={fullTime ? pitch.fullTimeLabel : pitch.groupLabel} textAnchor="middle">
+                    {marker.badge ?? ''}
+                  </SvgText>
+                  <SvgText fontFamily={font} x={cx} y={cy + 9.4} fontSize={m.nameFontSize} fontWeight="bold" fill={pitch.label} textAnchor="middle">
+                    {shortName(marker.name, 9)}
+                  </SvgText>
+                  {marker.note ? (
+                    <SvgText fontFamily={font} x={cx} y={cy + 13} fontSize={m.noteFontSize} fill={pitch.labelSoft} textAnchor="middle">
+                      {marker.note}
+                    </SvgText>
+                  ) : null}
+                </G>
+              );
+            })}
+          </G>
+        ) : null}
       </Svg>
     </View>
   );

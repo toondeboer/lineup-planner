@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { demoSquad } from './demo';
 import { FORMATIONS } from './formations';
-import { generatePlan, type Rotation } from './generate';
+import { generatePlan } from './generate';
 
 let next = 0;
 const makeId = () => `d${next++}`;
@@ -26,14 +26,10 @@ describe('demoSquad', () => {
   });
 
   // A demo should show the planner at its best: nobody in a position rated "no".
-  for (const rotation of ['lines', 'equal'] as Rotation[]) {
-    // Plans all formations, which takes a second or more on slow CI machines.
-    it(`plans every formation without unsuited positions (${rotation} rotation)`, { timeout: 60_000 }, () => {
-      const players = demoSquad(makeId);
-      const unsuited = Object.fromEntries(
-        FORMATIONS.map((formation) => [formation.id, generatePlan({ formation, players, rotation }).fit.unsuited]),
-      );
-      expect(Object.entries(unsuited).filter(([, minutes]) => minutes > 0)).toEqual([]);
-    });
-  }
+  // Plans all formations, which takes a second or more on slow CI machines.
+  it('plans every formation without unsuited positions', { timeout: 60_000 }, () => {
+    const players = demoSquad(makeId);
+    const unsuited = Object.fromEntries(FORMATIONS.map((formation) => [formation.id, generatePlan({ formation, players }).fit.unsuited]));
+    expect(Object.entries(unsuited).filter(([, minutes]) => minutes > 0)).toEqual([]);
+  });
 });

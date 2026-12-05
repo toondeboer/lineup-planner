@@ -6,16 +6,18 @@ import { Button, Card, Chip, Grow, Heading, Muted, Row, Screen, Text, TextField 
 import { RATING_LABELS, ROLE_NAMES } from '../../ui/roles';
 
 export default function PlayerScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, guest: newGuest } = useLocalSearchParams<{ id: string; guest?: string }>();
   const existing = useStore((s) => s.squad.find((p) => p.id === id));
   const upsert = useStore((s) => s.upsertPlayer);
   const remove = useStore((s) => s.removePlayer);
   const [name, setName] = useState(existing?.name ?? '');
   const [ratings, setRatings] = useState<Player['ratings']>(existing?.ratings ?? {});
+  const [guest, setGuest] = useState(existing ? !!existing.isGuest : newGuest === '1');
 
   const save = () => {
-    // keep flags such as isGuest and isDemo
-    upsert({ ...existing, id, name: name.trim(), ratings });
+    // keep flags such as isDemo
+    const { isGuest: _old, ...rest } = existing ?? {};
+    upsert({ ...rest, id, name: name.trim(), ratings, ...(guest ? { isGuest: true } : {}) });
     router.back();
   };
 
@@ -23,7 +25,15 @@ export default function PlayerScreen() {
     <Screen>
       <Card>
         <Heading>Name</Heading>
-        <TextField label="Player name" value={name} onChangeText={setName} autoFocus={!existing} />
+        <TextField label={guest ? 'Guest name' : 'Player name'} value={name} onChangeText={setName} autoFocus={!existing} />
+        <Row>
+          <Chip label="Guest" selected={guest} onPress={() => setGuest(!guest)} />
+        </Row>
+        <Muted>
+          {guest
+            ? 'Guests play now and then. They are listed separately on the Match tab, so you can pick them when they join.'
+            : 'Turn on for someone who only plays now and then.'}
+        </Muted>
       </Card>
       <Card>
         <Heading>Positions</Heading>
@@ -50,7 +60,7 @@ export default function PlayerScreen() {
       <Button label="Save" onPress={save} disabled={name.trim().length === 0} />
       {existing && (
         <Button
-          label="Remove from squad"
+          label={guest ? 'Remove guest' : 'Remove from squad'}
           kind="danger"
           onPress={() => {
             remove(id);

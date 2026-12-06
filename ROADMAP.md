@@ -50,8 +50,8 @@ Still open from the README status table: image sharing on a phone, and everythin
   players with fixed minutes.
 - [ ] **Backup and restore** (H / S). Export and import the squad as a JSON file or share link. Today clearing
   browser data wipes the squad, and moving to a new phone means typing everything again.
-- [ ] **Finish the native share device test** (M / S). Text sharing through the iOS share sheet works. Still
-  open: WhatsApp image sharing on iOS, and both on Android.
+- [ ] **Finish the native share device test** (M / S). iOS now shares image and text in one share sheet (fixed
+  the image drawn small in the top-left corner); check it with WhatsApp on a TestFlight build. Android untested.
 
 ### Next: fairness across a season and a wider audience
 
@@ -61,8 +61,8 @@ Still open from the README status table: image sharing on a phone, and everythin
 - [ ] **Configurable match format** (H / M). Match length (e.g. 2 × 35, 4 × 15 quarters) and team size (6v6, 8v8,
   9v9). Youth football is the largest group of coaches with unlimited substitutions and an equal-minutes rule. The
   core already takes `matchMinutes`, but `OUTFIELD_SLOTS = 10` is hard-coded (see the technical items).
-- [ ] **Dutch translation, then more languages** (H / S–M). The main users are likely Dutch amateur clubs. The
-  WhatsApp message must be translated too.
+- [x] **Dutch translation** (H / S–M). App, share message and errors in English and Dutch, with a language
+  setting. Next: more languages (add a file in `src/i18n/` and to `supportedLocales` in app.config.ts).
 - [ ] **Time-line view** (M / M). A row per player showing their positions over 90 minutes (Gantt-style), plus a
   slider to view the pitch at any minute (`lineupAt` already supports this).
 - [ ] **Squad editing UX** (M / S):

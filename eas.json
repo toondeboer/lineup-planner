@@ -25,7 +25,7 @@
   },
   "submit": {
     "production": {
-      "ios": { "appName": "Bench Logistics" }
+      "ios": { "appName": "Bench Logistics", "ascAppId": "6843003639" }
     }
   }
 }

@@ -4,6 +4,7 @@ import Svg, { Circle, G, Line, Rect, Text as SvgText } from 'react-native-svg';
 import { rotationGroupOf, type Formation, type Plan, type Player } from '../core';
 import { groupColor, groupLetter, lightTheme, useTheme, type Theme } from '../design';
 import { componentTokens, type ComponentTokens } from '../design/tokens/components';
+import { useStrings, type Strings } from '../i18n';
 
 type PitchTheme = Theme & { component: ComponentTokens };
 
@@ -31,6 +32,11 @@ function benchHeight(count: number): number {
   return count === 0 ? 0 : 2 + BENCH_TITLE + Math.ceil(count / BENCH_PER_ROW) * BENCH_ROW;
 }
 
+/** Height of the drawing (in viewBox units, PITCH_WIDTH wide) with a bench of `benchCount` players. */
+export function pitchHeight(benchCount: number): number {
+  return PITCH_HEIGHT + benchHeight(benchCount);
+}
+
 export function shortName(name: string, max = 11): string {
   return name.length > max ? `${name.slice(0, max - 1)}…` : name;
 }
@@ -40,7 +46,7 @@ export function pitchMarkers(
   plan: Plan,
   formation: Formation,
   players: Player[],
-  options: { pinned?: Record<string, string | undefined>; notes?: boolean } = {},
+  options: { pinned?: Record<string, string | undefined>; notes?: Strings['pitch'] } = {},
 ): Record<string, PitchMarker> {
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? id;
   const firstOff = new Map<string, number>();
@@ -53,14 +59,14 @@ export function pitchMarkers(
       name: nameOf(id),
       group: rotationGroupOf(plan, { slotId: slot.id }),
       pinned: options.pinned?.[slot.id] !== undefined,
-      note: options.notes && firstOff.has(id) ? `off ${firstOff.get(id)}'` : undefined,
+      note: options.notes && firstOff.has(id) ? options.notes.offAt(firstOff.get(id)!) : undefined,
     };
   }
   return markers;
 }
 
 /** The players on the bench at kick-off, in their group's colour, with the minute they come on. */
-export function benchMarkers(plan: Plan, players: Player[]): PitchMarker[] {
+export function benchMarkers(plan: Plan, players: Player[], text: Strings['pitch']): PitchMarker[] {
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? id;
   const keepers = new Set(plan.goalkeepers.map((g) => g.playerId));
   return plan.startingBench.map((id) => {
@@ -70,7 +76,7 @@ export function benchMarkers(plan: Plan, players: Player[]): PitchMarker[] {
       name: nameOf(id),
       group,
       badge: keepers.has(id) ? 'GK' : group === undefined ? '' : groupLetter(group),
-      note: on === undefined ? undefined : `on ${on}'`,
+      note: on === undefined ? undefined : text.onAt(on),
     };
   });
 }
@@ -103,12 +109,13 @@ export function Pitch({
   forExport?: boolean;
 }) {
   const appTheme = useTheme();
+  const s = useStrings().pitch;
   const t: PitchTheme = forExport ? exportTheme : appTheme;
   const pitch = t.color.pitch;
   const m = t.component.pitchMarker;
   const font = t.font.svg;
   const stripeHeight = PITCH_HEIGHT / STRIPES;
-  const height = PITCH_HEIGHT + benchHeight(bench.length);
+  const height = pitchHeight(bench.length);
 
   return (
     <View style={{ width: '100%', aspectRatio: PITCH_WIDTH / height }}>
@@ -172,10 +179,10 @@ export function Pitch({
           );
         })}
         {bench.length > 0 ? (
-          <G accessibilityLabel={`Bench at kick-off: ${bench.map((b) => b.name).join(', ')}`}>
+          <G accessibilityLabel={s.benchLabel(bench.map((b) => b.name).join(', '))}>
             <Rect x={0} y={PITCH_HEIGHT + 2} width={PITCH_WIDTH} height={benchHeight(bench.length) - 2} fill={pitch.stripe} rx={2} />
             <SvgText fontFamily={font} x={4} y={PITCH_HEIGHT + 2 + BENCH_TITLE - 2.5} fontSize={m.nameFontSize} fontWeight="bold" fill={pitch.label}>
-              Bench
+              {s.bench}
             </SvgText>
             {bench.map((marker, i) => {
               const row = Math.floor(i / BENCH_PER_ROW);

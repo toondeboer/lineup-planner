@@ -1,5 +1,6 @@
-import type { ColorValue } from 'react-native';
+import { Pressable, type ColorValue } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import { makeStyles, useTheme } from '../design';
 
 export type TabIconName = 'squad' | 'match' | 'plan';
 
@@ -49,3 +50,32 @@ export function SubstitutionIcon({ name, color, size = 18 }: { name: Substitutio
     </Svg>
   );
 }
+
+/** A gear, for the settings button in the header. */
+function SettingsIcon({ color, size = 24 }: { color: ColorValue; size?: number }) {
+  const stroke = { stroke: color, strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" accessibilityElementsHidden importantForAccessibility="no">
+      <Circle cx={12} cy={12} r={3} {...stroke} />
+      <Path
+        d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
+        {...stroke}
+      />
+    </Svg>
+  );
+}
+
+/** The gear in the tab headers that opens the settings. */
+export function SettingsButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const t = useTheme();
+  const styles = useStyles();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={12} onPress={onPress} style={styles.settings}>
+      <SettingsIcon color={t.color.text.link} />
+    </Pressable>
+  );
+}
+
+const useStyles = makeStyles((t) => ({
+  settings: { paddingHorizontal: t.space.lg },
+}));

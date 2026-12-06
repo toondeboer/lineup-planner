@@ -3,9 +3,11 @@ import { useState } from 'react';
 import { ROLES, type Player, type Rating } from '../../core';
 import { useStore } from '../../state/store';
 import { Button, Card, Chip, Grow, Heading, Muted, Row, Screen, Text, TextField } from '../../ui/components';
-import { RATING_LABELS, ROLE_NAMES } from '../../ui/roles';
+import { useStrings } from '../../i18n';
 
 export default function PlayerScreen() {
+  const s = useStrings();
+  const t = s.player;
   const { id, guest: newGuest } = useLocalSearchParams<{ id: string; guest?: string }>();
   const existing = useStore((s) => s.squad.find((p) => p.id === id));
   const upsert = useStore((s) => s.upsertPlayer);
@@ -24,30 +26,28 @@ export default function PlayerScreen() {
   return (
     <Screen>
       <Card>
-        <Heading>Name</Heading>
-        <TextField label={guest ? 'Guest name' : 'Player name'} value={name} onChangeText={setName} autoFocus={!existing} />
+        <Heading>{t.name}</Heading>
+        <TextField label={guest ? t.guestName : t.playerName} value={name} onChangeText={setName} autoFocus={!existing} />
         <Row>
-          <Chip label="Guest" selected={guest} onPress={() => setGuest(!guest)} />
+          <Chip label={t.guest} selected={guest} onPress={() => setGuest(!guest)} />
         </Row>
         <Muted>
-          {guest
-            ? 'Guests play now and then. They are listed separately on the Match tab, so you can pick them when they join.'
-            : 'Turn on for someone who only plays now and then.'}
+          {guest ? t.guestOn : t.guestOff}
         </Muted>
       </Card>
       <Card>
-        <Heading>Positions</Heading>
-        <Muted>Preferred = best position, OK = comfortable, Emergency = only if needed, No = avoid.</Muted>
+        <Heading>{t.positions}</Heading>
+        <Muted>{t.ratingHint}</Muted>
         {ROLES.map((role) => (
           <Row key={role} justify="space-between">
             <Grow>
-              <Text>{ROLE_NAMES[role]}</Text>
+              <Text>{s.roles[role]}</Text>
             </Grow>
             <Row gap="xs">
               {([0, 1, 2, 3] as Rating[]).map((value) => (
                 <Chip
                   key={value}
-                  label={value === 0 ? 'No' : String(value)}
+                  label={value === 0 ? s.ratings[0] : String(value)}
                   selected={(ratings[role] ?? 0) === value}
                   onPress={() => setRatings({ ...ratings, [role]: value })}
                 />
@@ -55,12 +55,12 @@ export default function PlayerScreen() {
             </Row>
           </Row>
         ))}
-        <Muted>{`0 = ${RATING_LABELS[0]}, 1 = ${RATING_LABELS[1]}, 2 = ${RATING_LABELS[2]}, 3 = ${RATING_LABELS[3]}`}</Muted>
+        <Muted>{`0 = ${s.ratings[0]}, 1 = ${s.ratings[1]}, 2 = ${s.ratings[2]}, 3 = ${s.ratings[3]}`}</Muted>
       </Card>
-      <Button label="Save" onPress={save} disabled={name.trim().length === 0} />
+      <Button label={s.common.save} onPress={save} disabled={name.trim().length === 0} />
       {existing && (
         <Button
-          label={guest ? 'Remove guest' : 'Remove from squad'}
+          label={guest ? t.removeGuest : t.removePlayer}
           kind="danger"
           onPress={() => {
             remove(id);

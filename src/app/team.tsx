@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { APP_NAME } from '../config/app';
 import type { MemberView } from '../core';
+import { useStrings } from '../i18n';
 import { copyText, shareText } from '../share/share';
 import { useStore } from '../state/store';
 import { isCloudEnabled } from '../sync/api';
@@ -21,14 +22,13 @@ import { Button, Card, ConfirmButton, Grow, Heading, Muted, Notice, Row, Screen,
 /** Back to where the coach came from, or to the squad when the screen was opened directly. */
 const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
-const PRIVACY = 'Anyone with the link can see and edit the squad, including the ratings. Share it with coaches only.';
-
 export default function TeamScreen() {
+  const t = useStrings().team;
   const team = useStore((s) => s.team);
   if (!isCloudEnabled()) {
     return (
       <Screen>
-        <Muted>Sharing a team isn't available in this version of the app.</Muted>
+        <Muted>{t.unavailable}</Muted>
       </Screen>
     );
   }
@@ -37,6 +37,8 @@ export default function TeamScreen() {
 
 /** Not in a team yet: share this squad as a new team, or join one with a link. */
 function StartSharing() {
+  const s = useStrings();
+  const t = s.team;
   const players = useStore((s) => s.squad.length);
   const [teamName, setTeamName] = useState('');
   const [yourName, setYourName] = useState('');
@@ -60,26 +62,26 @@ function StartSharing() {
   return (
     <Screen>
       <Card>
-        <Heading>Share this squad with your coaches</Heading>
+        <Heading>{t.shareSquad}</Heading>
         <Muted>
-          {`Your ${players} player${players === 1 ? '' : 's'} and the match setup go to a shared team. You get a link to send to the other coaches; everyone who opens it can edit the squad and make line-ups.`}
+          {t.shareSquadBody(players)}
         </Muted>
-        <TextField label="Team name, e.g. JO17-1" value={teamName} onChangeText={setTeamName} maxLength={60} />
-        <TextField label="Your name" value={yourName} onChangeText={setYourName} maxLength={40} autoComplete="name" />
-        <Muted>{PRIVACY}</Muted>
-        <Button label="Privacy: what is shared" kind="secondary" onPress={() => router.push('/privacy')} />
+        <TextField label={t.teamName} value={teamName} onChangeText={setTeamName} maxLength={60} />
+        <TextField label={t.yourName} value={yourName} onChangeText={setYourName} maxLength={40} autoComplete="name" />
+        <Muted>{t.privacyWarning}</Muted>
+        <Button label={s.common.privacyLink} kind="secondary" onPress={() => router.push('/privacy')} />
         <Button
-          label={busy ? 'Creating…' : 'Create shared team'}
+          label={busy ? t.creating : t.create}
           onPress={create}
           disabled={busy || !teamName.trim() || !yourName.trim()}
         />
         {error ? <Notice error>{error}</Notice> : null}
       </Card>
       <Card>
-        <Heading>Got an invite link?</Heading>
-        <Muted>Open it on this phone, or paste it here.</Muted>
-        <TextField label="Invite link or code" value={invite} onChangeText={setInvite} autoCapitalize="none" autoCorrect={false} />
-        <Button label="Continue" kind="secondary" disabled={!code} onPress={() => code && router.push(`/join/${code}`)} />
+        <Heading>{t.gotInvite}</Heading>
+        <Muted>{t.gotInviteBody}</Muted>
+        <TextField label={t.inviteField} value={invite} onChangeText={setInvite} autoCapitalize="none" autoCorrect={false} />
+        <Button label={s.common.continue} kind="secondary" disabled={!code} onPress={() => code && router.push(`/join/${code}`)} />
       </Card>
     </Screen>
   );
@@ -87,6 +89,8 @@ function StartSharing() {
 
 /** In a team: invite link, members, and leaving. */
 function SharedTeam() {
+  const s = useStrings();
+  const t = s.team;
   const team = useStore((s) => s.team)!;
   const [members, setMembers] = useState<MemberView[] | undefined>();
   const [status, setStatus] = useState('');
@@ -118,49 +122,49 @@ function SharedTeam() {
   };
 
   const link = currentInviteUrl(team.inviteCode);
-  const message = `Join ${team.name} in ${APP_NAME} to edit the squad and line-ups: ${link}`;
+  const message = t.inviteMessage(team.name, APP_NAME, link);
 
   return (
     <Screen>
       <Card>
         <Heading>{team.name}</Heading>
-        <Muted>Shared team. Changes by any coach are saved for everyone.</Muted>
+        <Muted>{t.sharedBody}</Muted>
       </Card>
 
       <Card>
-        <Heading>Invite link</Heading>
+        <Heading>{t.inviteLink}</Heading>
         <Text selectable tone="link">
           {link}
         </Text>
-        <Muted>{PRIVACY}</Muted>
-        <Button label="Privacy: what is shared" kind="secondary" onPress={() => router.push('/privacy')} />
-        <Button label="Share link" onPress={run(async () => ((await shareText(message)) === 'copied' ? 'Link copied.' : ''))} />
-        <Button label="Copy link" kind="secondary" onPress={run(async () => { await copyText(link); return 'Link copied.'; })} />
+        <Muted>{t.privacyWarning}</Muted>
+        <Button label={s.common.privacyLink} kind="secondary" onPress={() => router.push('/privacy')} />
+        <Button label={t.shareLink} onPress={run(async () => ((await shareText(message)) === 'copied' ? t.linkCopied : ''))} />
+        <Button label={t.copyLink} kind="secondary" onPress={run(async () => { await copyText(link); return t.linkCopied; })} />
         <ConfirmButton
-          label="Reset link"
-          confirmLabel="Tap again: the old link stops working"
+          label={t.resetLink}
+          confirmLabel={t.resetConfirm}
           kind="secondary"
-          onConfirm={run(async () => { await resetInvite(); return 'New link made. The old one no longer works; coaches already in the team stay.'; })}
+          onConfirm={run(async () => { await resetInvite(); return t.linkReset; })}
         />
       </Card>
 
       <Card>
-        <Heading>Coaches</Heading>
-        {members === undefined && <Muted>Loading…</Muted>}
+        <Heading>{t.coaches}</Heading>
+        {members === undefined && <Muted>{t.loading}</Muted>}
         {members?.map((m) => (
           <Row key={m.id} justify="space-between" wrap={false}>
             <Grow>
-              <Text>{m.id === team.memberId ? `${m.displayName} (you)` : m.displayName}</Text>
-              <Muted>{`Last seen ${formatSeen(m.lastSeenAt)}`}</Muted>
+              <Text>{m.id === team.memberId ? t.you(m.displayName) : m.displayName}</Text>
+              <Muted>{t.lastSeen(formatSeen(m.lastSeenAt, new Date(), t.seen, s.locale))}</Muted>
             </Grow>
             {m.id !== team.memberId && (
               <ConfirmButton
-                label="Remove"
-                confirmLabel="Remove?"
+                label={s.common.remove}
+                confirmLabel={t.removeConfirm}
                 onConfirm={run(async () => {
                   await removeMember(m.id);
                   await refresh();
-                  return `${m.displayName} was removed.`;
+                  return t.removed(m.displayName);
                 })}
               />
             )}
@@ -172,22 +176,22 @@ function SharedTeam() {
       {error ? <Notice error>{error}</Notice> : null}
 
       <ConfirmButton
-        label="Leave team"
-        confirmLabel="Tap again to leave (the squad stays on this device)"
+        label={t.leave}
+        confirmLabel={t.leaveConfirm}
         onConfirm={run(async () => {
           await leaveTeam();
           close();
         })}
       />
       {!showDelete ? (
-        <Button label="Delete team for everyone…" kind="secondary" onPress={() => setShowDelete(true)} />
+        <Button label={t.deleteOpen} kind="secondary" onPress={() => setShowDelete(true)} />
       ) : (
         <Card>
-          <Heading>Delete team for everyone</Heading>
-          <Muted>{`This removes the shared squad and match for all coaches. Each coach keeps the copy on their own phone. Type "${team.name}" to confirm.`}</Muted>
-          <TextField label="Team name" value={confirmName} onChangeText={setConfirmName} autoCapitalize="none" />
+          <Heading>{t.deleteHeading}</Heading>
+          <Muted>{t.deleteBody(team.name)}</Muted>
+          <TextField label={t.deleteField} value={confirmName} onChangeText={setConfirmName} autoCapitalize="none" />
           <Button
-            label="Delete team"
+            label={t.delete}
             kind="danger"
             disabled={confirmName.trim().toLowerCase() !== team.name.toLowerCase()}
             onPress={run(async () => {

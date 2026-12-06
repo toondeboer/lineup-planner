@@ -3,6 +3,8 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { DesignProvider, useAppFonts, useTheme } from '../design';
+import { useStrings } from '../i18n';
+import { useSettingsLoaded } from '../state/settings';
 import { useStore } from '../state/store';
 import { useSync } from '../sync/useSync';
 
@@ -13,7 +15,9 @@ export default function RootLayout() {
   useSync();
   useAdoptMatchGuests();
   const [fontsLoaded, fontError] = useAppFonts();
-  const ready = fontsLoaded || fontError !== null;
+  // the saved language too, so the first screen doesn't switch language right after it shows
+  const settingsLoaded = useSettingsLoaded();
+  const ready = (fontsLoaded || fontError !== null) && settingsLoaded;
   useEffect(() => {
     if (ready) SplashScreen.hideAsync().catch(() => {});
   }, [ready]);
@@ -39,6 +43,7 @@ function useAdoptMatchGuests() {
 
 function AppStack() {
   const t = useTheme();
+  const s = useStrings().screens;
   return (
     <>
       <StatusBar style="auto" />
@@ -52,11 +57,12 @@ function AppStack() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="share" options={{ presentation: 'modal', title: 'Share' }} />
-        <Stack.Screen name="player/[id]" options={{ presentation: 'modal', title: 'Player' }} />
-        <Stack.Screen name="team" options={{ presentation: 'modal', title: 'Team' }} />
-        <Stack.Screen name="join/[code]" options={{ title: 'Join team' }} />
-        <Stack.Screen name="privacy" options={{ presentation: 'modal', title: 'Privacy' }} />
+        <Stack.Screen name="share" options={{ presentation: 'modal', title: s.share }} />
+        <Stack.Screen name="player/[id]" options={{ presentation: 'modal', title: s.player }} />
+        <Stack.Screen name="team" options={{ presentation: 'modal', title: s.team }} />
+        <Stack.Screen name="join/[code]" options={{ title: s.join }} />
+        <Stack.Screen name="privacy" options={{ presentation: 'modal', title: s.privacy }} />
+        <Stack.Screen name="settings" options={{ presentation: 'modal', title: s.settings }} />
       </Stack>
     </>
   );

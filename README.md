@@ -75,8 +75,19 @@ their minutes (`formatShareMessage` in `src/core/format.ts`).
 - Web on a phone: image and text are shared together through the Web Share API when the browser
   supports sharing files. On desktop the PNG is downloaded and the text can be copied or opened
   in WhatsApp via a `wa.me` link.
-- iOS / Android: the image goes through the system share sheet (pick WhatsApp). Share the text
-  as a second step, since WhatsApp does not reliably accept a picture and a caption in one share.
+- iOS: one **Share image and text** sends the PNG and the message to the share sheet together.
+  The PNG is made at the pitch's on-screen size in device pixels: passing a size to `toDataURL`
+  on iOS/Android draws the pitch into the corner of a larger empty image.
+- Android: the share intent carries the image only, so the message is copied to the clipboard at
+  the same time, to paste into the chat.
+
+## Languages
+
+English and Dutch. Texts live in `src/i18n/` (`en.ts` is the source; `nl.ts` must have the same
+shape, which the type checker and `strings.test.ts` enforce). By default the app follows the phone's
+language; **Settings** (gear in the tab headers) can pick one, stored on the device only. Position
+abbreviations (GK, CB, ST…) stay English in every language. Core functions that make text
+(`formatShareMessage`, `describeRotation`) take the words as a parameter, English by default.
 
 ## Deploying the web app (Vercel)
 

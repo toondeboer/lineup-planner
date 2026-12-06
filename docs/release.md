@@ -2,7 +2,7 @@
 
 How Bench Logistics gets from `main` to testers' phones, where it stands, and what is parked.
 
-_Last updated: 2026-12-05._
+_Last updated: 2026-12-06._
 
 ## Status
 
@@ -34,7 +34,8 @@ npx eas-cli@latest build --profile production --platform ios --auto-submit
 - Export compliance is answered in the build (`ios.config.usesNonExemptEncryption: false`); the app uses no
   encryption beyond HTTPS through the system. Revisit this if encryption code is ever added.
 - `eas submit` named the App Store Connect app from `submit.production.ios.appName` in `eas.json`, not from
-  the home-screen label.
+  the home-screen label. `submit.production.ios.ascAppId` (the app's Apple ID, 6843003639) lets
+  `--auto-submit` and `eas submit --non-interactive` run without prompts.
 - The build shows up in TestFlight 10–15 minutes after the upload. With automatic distribution on, the
   internal group gets it straight away.
 - Rebuilding is only needed for native changes or to give testers a new version; JavaScript changes during

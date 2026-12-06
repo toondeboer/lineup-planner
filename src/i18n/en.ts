@@ -144,6 +144,17 @@ export const en = {
       showEveryone: 'Show everyone',
       footer: 'The rating only counts for this match; you can remove it on the Match tab.',
     },
+    whole: {
+      heading: 'Whole match',
+      plays: (names: string, count: number) => `${names} ${count === 1 ? 'plays' : 'play'} the whole match.`,
+      pick: (count: number) =>
+        count === 1
+          ? 'Tap a player to choose who plays the whole match.'
+          : `Tap players to choose who play the whole match (${count}).`,
+      equallyGood: 'As good as the best plan:',
+      others: 'Others (the plan may get a bit less good):',
+      chosen: 'Your choice. The plan is the best one with this choice.',
+    },
     subs: {
       heading: 'Substitutions',
       none: 'No substitutions.',

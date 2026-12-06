@@ -114,6 +114,59 @@ function OpenPositions({ plan, formation, players }: { plan: Plan; formation: Fo
   );
 }
 
+/**
+ * Who plays the whole match, when the squad leaves room for that (13 outfield players: three groups of 4
+ * and one full-match player). The planner's choice comes first, with everyone who can do it in an
+ * equally good plan; the coach can pick one of them, or anyone else.
+ */
+function WholeMatch({ plan, players }: { plan: Plan; players: Player[] }) {
+  const s = useStrings();
+  const t = s.plan.whole;
+  const chosen = useStore((st) => st.match.fullTimeIds ?? []);
+  const toggle = useStore((st) => st.toggleFullTime);
+  const clear = useStore((st) => st.clearFullTime);
+  const [everyone, setEveryone] = useState(false);
+
+  const full = plan.groups.filter((g) => g.memberIds.length === 1).map((g) => g.memberIds[0]);
+  if (full.length === 0) return null;
+  const keepers = new Set(plan.goalkeepers.map((g) => g.playerId));
+  const byName = (a: Player, b: Player) => a.name.localeCompare(b.name, s.locale);
+  const outfield = players.filter((p) => !keepers.has(p.id)).sort(byName);
+  const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? id;
+  const best = new Set([...full, ...plan.fullTimeOptions]);
+  const automatic = chosen.length === 0;
+  const good = automatic ? outfield.filter((p) => best.has(p.id)) : [];
+  const rest = outfield.filter((p) => !good.includes(p));
+  const shown = everyone || !automatic ? rest : rest.filter((p) => full.includes(p.id));
+  const chip = (p: Player) => (
+    <Chip key={p.id} label={p.name} selected={full.includes(p.id)} onPress={() => toggle(p.id, full.length)} />
+  );
+
+  return (
+    <Card>
+      <Heading>{t.heading}</Heading>
+      <Text>{t.plays(s.common.list(full.map(nameOf)), full.length)}</Text>
+      <Muted>{automatic ? t.pick(full.length) : t.chosen}</Muted>
+      {good.length > 0 && (
+        <>
+          <Muted>{t.equallyGood}</Muted>
+          <Row>{good.map(chip)}</Row>
+        </>
+      )}
+      {shown.length > 0 && (
+        <>
+          {automatic && <Muted>{t.others}</Muted>}
+          <Row>{shown.map(chip)}</Row>
+        </>
+      )}
+      {automatic && !everyone && rest.length > shown.length && (
+        <Button label={s.plan.open.showEveryone} kind="secondary" onPress={() => setEveryone(true)} />
+      )}
+      {!automatic && <Button label={s.plan.backToAutomatic} kind="secondary" onPress={clear} />}
+    </Card>
+  );
+}
+
 function Substitutions({ moments }: { moments: SubstitutionMoment[] }) {
   const t = useTheme();
   const s = useStrings().plan.subs;
@@ -274,6 +327,8 @@ export default function PlanScreen() {
       )}
 
       <OpenPositions plan={plan} formation={formation} players={players} />
+
+      <WholeMatch plan={plan} players={players} />
 
       {otherWarnings.length > 0 && (
         <Card tone="warning">

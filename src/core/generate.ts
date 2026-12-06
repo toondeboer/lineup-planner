@@ -33,6 +33,11 @@ export interface PlanInput {
   seed?: number;
   /** Stop searching after this long and use the best plan found (then `plan.optimal` is false). */
   timeLimitMs?: number;
+  /**
+   * Outfield players who must play the whole match, when the squad size leaves room for that (e.g. 13
+   * outfield players: three groups of 4 and one full-match player). Extra or unknown ids are ignored.
+   */
+  fullTimeIds?: string[];
 }
 
 /**
@@ -102,12 +107,14 @@ export function* planSearch(input: PlanInput): Generator<void, Plan, void> {
     maxGroupSize,
     pinned: pinnedOutfield,
     strict: input.strictSwaps ?? false,
+    fullTime: input.fullTimeIds,
     seed: input.seed,
     timeLimitMs: input.timeLimitMs,
   });
   const plan = buildPlan(input, matchMinutes, goalkeepers, goalkeeperIds, result.groups);
   plan.optimal = result.optimal;
   plan.alternatives = result.alternatives;
+  plan.fullTimeOptions = result.fullTimeOptions;
   return plan;
 }
 
@@ -196,6 +203,7 @@ function buildPlan(
     warnings: [],
     optimal: true,
     alternatives: 1,
+    fullTimeOptions: [],
   };
   plan.minutes = playingMinutes(plan, players);
   plan.fit = fitMinutes(plan, formation, players);

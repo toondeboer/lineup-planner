@@ -3,6 +3,14 @@ export const OUTFIELD_SLOTS = 10;
 
 export const DEFAULT_MAX_GROUP_SIZE = 6;
 
+/**
+ * Group sizes never used. A group of 5 swaps at 18', 36', 54' and 72' in a 90-minute match; coaches
+ * want their substitutions at 22', 45' and 67' (groups of 4), with someone playing the whole match
+ * instead. With 13 outfield players that gives 3 groups of 4 and one full-match player rather than
+ * 5 + 4 + 4.
+ */
+export const AVOIDED_GROUP_SIZES: readonly number[] = [5];
+
 export interface GroupSizing {
   /**
    * Rotation group sizes, largest first. A group of size g has g - 1 players
@@ -27,7 +35,7 @@ export interface GroupSizingOptions {
  * (each group always keeps one player on the bench). Each group covers p of the 10 slots and has
  * p + 1 members. Any slots not covered by a group are filled by full-time players.
  *
- * Among all valid splits we pick the fairest one: smallest gap between the most and least
+ * Groups of `AVOIDED_GROUP_SIZES` are never used. Among all valid splits we pick the fairest one: smallest gap between the most and least
  * playing time, then the fewest full-time players, then the fewest different group sizes,
  * then the smallest groups (which swap most often and are easiest to follow).
  */
@@ -86,6 +94,7 @@ export function candidateSizings(outfieldPlayers: number, options: GroupSizingOp
     }
     const slotsLeftForGroups = groupCount - parts.length;
     for (let p = Math.min(max, remaining - (slotsLeftForGroups - 1)); p >= 1; p--) {
+      if (AVOIDED_GROUP_SIZES.includes(p + 1)) continue;
       visit([...parts, p], remaining - p, p);
     }
   };

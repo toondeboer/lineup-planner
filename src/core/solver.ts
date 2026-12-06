@@ -39,6 +39,11 @@ export interface LineupInput {
   pinned: Record<string, string>;
   /** Like-for-like substitutions only. */
   strict: boolean;
+  /**
+   * Players who must play the whole match, when the squad leaves room for full-match players. Only as
+   * many as there is room for count, the last ones in the list first.
+   */
+  fullTime?: string[];
   /** Picks one of the equally good plans; without it the first one is used. */
   seed?: number;
   /** Stop searching after this long and use the best plan found so far. */
@@ -60,6 +65,8 @@ export interface LineupResult {
   optimal: boolean;
   /** How many different plans share the best score (at most `MAX_ALTERNATIVES`). */
   alternatives: number;
+  /** Players who play the whole match in at least one of the equally good plans found. */
+  fullTimeOptions: string[];
 }
 
 /** Equally good plans kept for "show another plan". */
@@ -164,6 +171,12 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
 
   // --- units per equally fair sizing ----------------------------------------------------------
   const sizings = fairestSizings(n, input.maxGroupSize, M);
+
+  // --- players who must play the whole match ----------------------------------------------------
+  const room = Math.max(0, ...sizings.map((s) => s.fullTime));
+  const wanted = (input.fullTime ?? []).filter((id) => rowOf.has(id));
+  const mustPlayFull = new Uint8Array(n);
+  if (room > 0) for (const id of wanted.slice(-room)) mustPlayFull[rowOf.get(id)!] = 1;
   const unitsOf = (sizing: GroupSizing): Unit[] => {
     const units: Unit[] = [];
     let start = 0;
@@ -209,6 +222,9 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
     const known = columnIds.get(code);
     if (known !== undefined) return known;
     const pinnedStart = startKey < 0 ? -1 : keys[startKey].pinnedRow;
+    // every track but a full-match one sits out a segment
+    let onPitch = 0;
+    for (let k = 0; k < K; k++) onPitch += minutesAt[k];
     const col = new Float64Array(n);
     for (let r = 0; r < n; r++) {
       let c = 0;
@@ -216,6 +232,7 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
       // pinned players start in their slot, and nobody else does
       if (pinKeyOfRow[r] >= 0 && pinKeyOfRow[r] !== startKey) c += PIN_VIOLATION;
       if (pinnedStart >= 0 && pinnedStart !== r) c += PIN_VIOLATION;
+      if (mustPlayFull[r] && onPitch < M) c += PIN_VIOLATION;
       col[r] = c;
     }
     columns.push(col);
@@ -262,6 +279,7 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
           const first = unit.segments[0];
           c = first * (penK[r * K + pinKey] - lambda[pinKey]) + (minutes - first) * cheapest;
         }
+        if (mustPlayFull[r] && !unit.full) c += PIN_VIOLATION;
         cols[m * n + r] = c;
       }
     }
@@ -544,7 +562,10 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
     return true;
   });
   const pick = finalists[(input.seed ?? 0) % finalists.length];
-  return { groups: pick.groups, cost: pick.cost, optimal: !timedOut, alternatives: finalists.length };
+  const fullTimeOptions = [
+    ...new Set(finalists.flatMap((p) => p.groups.filter((g) => g.solution.order.length === 1).map((g) => g.solution.order[0].id))),
+  ];
+  return { groups: pick.groups, cost: pick.cost, optimal: !timedOut, alternatives: finalists.length, fullTimeOptions };
 }
 
 /** The splits of the squad into rotation groups with the most equal playing time. */

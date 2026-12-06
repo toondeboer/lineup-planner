@@ -160,3 +160,26 @@ test('an empty squad can load the demo team, plan with it and remove it', async 
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('the language setting switches the app to Dutch and back', async () => {
+  const { page, errors } = await open('/plan');
+  await page.waitForSelector('[aria-label="Slot GK"]');
+  await page.getByRole('button', { name: 'Settings' }).first().click();
+  await page.getByRole('button', { name: 'Nederlands', exact: true }).click();
+  await page.getByRole('heading', { name: 'Taal' }).waitFor();
+  // the choice is kept after a reload
+  await page.reload();
+  await page.getByRole('heading', { name: 'Taal' }).waitFor();
+  await page.goto(`${base}/plan`);
+  await page.getByRole('tab', { name: 'Selectie' }).waitFor();
+  await page.getByText('Wissels').first().waitFor();
+  await page.getByRole('button', { name: 'Opstelling delen' }).click();
+  await page.getByRole('button', { name: 'Afbeelding en tekst delen' }).waitFor();
+  assert.ok(await page.getByText(/⚽ \*Opstelling\*/).count());
+
+  await page.goto(`${base}/settings`);
+  await page.getByRole('button', { name: 'English', exact: true }).click();
+  await page.getByRole('heading', { name: 'Language' }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});

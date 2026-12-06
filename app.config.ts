@@ -80,6 +80,9 @@ const config: ExpoConfig = {
     ['expo-router', { asyncRoutes: { web: false } }],
     'expo-font',
     'expo-system-ui',
+    // English and Dutch: iOS and Android then offer the app's language in the phone's settings, and
+    // report the right language to the app. The app also has its own language setting.
+    ['expo-localization', { supportedLocales: ['en', 'nl'] }],
     [
       'expo-splash-screen',
       {

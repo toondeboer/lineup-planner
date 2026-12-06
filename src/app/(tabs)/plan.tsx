@@ -17,25 +17,24 @@ import { usePlan } from '../../state/usePlan';
 import { Button, Card, Chip, GroupBadge, Grow, Heading, Muted, Row, Screen, Text, Title } from '../../ui/components';
 import { SubstitutionIcon } from '../../ui/icons';
 import { benchMarkers, Pitch, pitchMarkers } from '../../ui/Pitch';
-import { RATING_LABELS, ROLE_NAMES } from '../../ui/roles';
+import { useStrings } from '../../i18n';
 
 function FitSummary({ plan }: { plan: Plan }) {
+  const t = useStrings().plan.fit;
   const { fit } = plan;
   const total = fit.preferred + fit.ok + fit.emergency + fit.unsuited;
   const pct = (n: number) => `${Math.round((100 * n) / total)}%`;
   return (
     <Card>
-      <Heading>Position fit</Heading>
+      <Heading>{t.heading}</Heading>
       <Text>
-        {`${pct(fit.preferred)} preferred · ${pct(fit.ok)} OK · ${pct(fit.emergency)} emergency · ${pct(fit.unsuited)} not suited`}
+        {t.summary(pct(fit.preferred), pct(fit.ok), pct(fit.emergency), pct(fit.unsuited))}
       </Text>
       <Text tone={plan.optimal ? 'success' : 'muted'}>
-        {plan.optimal
-          ? 'Best plan: every rotation was checked, and no other line-up fits better.'
-          : 'Best plan found in the time available. It may not be the very best.'}
+        {plan.optimal ? t.optimal : t.notOptimal}
       </Text>
       {fit.emergency > 0 && fit.unsuited === 0 && (
-        <Muted>Some minutes are in emergency positions. Rating players for more positions on the Squad tab may help.</Muted>
+        <Muted>{t.emergencyHint}</Muted>
       )}
     </Card>
   );
@@ -46,8 +45,10 @@ function FitSummary({ plan }: { plan: Plan }) {
  * decides who covers it instead of the planner putting someone there who "can't" play it.
  */
 function OpenPositions({ plan, formation, players }: { plan: Plan; formation: Formation; players: Player[] }) {
-  const setTempRating = useStore((s) => s.setTempRating);
-  const tempRatings = useStore((s) => s.match.tempRatings);
+  const s = useStrings();
+  const t = s.plan.open;
+  const setTempRating = useStore((st) => st.setTempRating);
+  const tempRatings = useStore((st) => st.match.tempRatings);
   const [expanded, setExpanded] = useState<string | undefined>();
 
   const roleOf = (slotId: string) => formation.slots.find((s) => s.id === slotId)!.role;
@@ -71,16 +72,16 @@ function OpenPositions({ plan, formation, players }: { plan: Plan; formation: Fo
         const eligible = outfield.filter((p) => rated(p) === 0 || tempRatings?.[p.id]?.[role] !== undefined);
         const candidates = [
           ...planned.map((id) => eligible.find((p) => p.id === id)).filter((p): p is Player => p !== undefined),
-          ...eligible.filter((p) => !planned.includes(p.id)).sort((a, b) => a.name.localeCompare(b.name)),
+          ...eligible.filter((p) => !planned.includes(p.id)).sort((a, b) => a.name.localeCompare(b.name, s.locale)),
         ];
         const shown = expanded === slotId ? candidates : candidates.slice(0, 5);
         return (
           <Card key={slotId} tone="warning">
             <Text variant="heading" tone="warning" header>
-              {`${slotLabel(formation, slotId)} is open`}
+              {t.title(slotLabel(formation, slotId))}
             </Text>
             <Text tone="warning">
-              {`Nobody rated for ${ROLE_NAMES[role]} is free to play there ${spells.map((s) => `${s.from}'–${s.to}'`).join(', ')}. Who can cover it in this match?`}
+              {t.body(s.roles[role], spells.map((sp) => `${sp.from}'–${sp.to}'`).join(', '))}
             </Text>
             {shown.map((p) => {
               const temp = tempRatings?.[p.id]?.[role];
@@ -91,21 +92,21 @@ function OpenPositions({ plan, formation, players }: { plan: Plan; formation: Fo
                     <Text>{p.name}</Text>
                     <Muted>
                       {planned.includes(p.id)
-                        ? `Planned here now · ${RATING_LABELS[rated(p)]}`
-                        : `${ROLE_NAMES[role]}: ${RATING_LABELS[rated(p)]}${tempRatings?.[p.id]?.[role] !== undefined ? ' (this match)' : ''}`}
+                        ? t.plannedHere(s.ratings[rated(p)])
+                        : `${s.roles[role]}: ${s.ratings[rated(p)]}${tempRatings?.[p.id]?.[role] !== undefined ? t.thisMatch : ''}`}
                     </Muted>
                   </Grow>
                   <Row gap="xs" wrap={false}>
-                    <Chip label="Emergency" selected={temp === 1} onPress={() => choose(1)} />
-                    <Chip label="OK" selected={temp === 2} onPress={() => choose(2)} />
+                    <Chip label={s.ratings[1]} selected={temp === 1} onPress={() => choose(1)} />
+                    <Chip label={s.ratings[2]} selected={temp === 2} onPress={() => choose(2)} />
                   </Row>
                 </Row>
               );
             })}
             {candidates.length > shown.length && (
-              <Button label="Show everyone" kind="secondary" onPress={() => setExpanded(slotId)} />
+              <Button label={t.showEveryone} kind="secondary" onPress={() => setExpanded(slotId)} />
             )}
-            <Muted>The rating only counts for this match; you can remove it on the Match tab.</Muted>
+            <Muted>{t.footer}</Muted>
           </Card>
         );
       })}
@@ -115,15 +116,16 @@ function OpenPositions({ plan, formation, players }: { plan: Plan; formation: Fo
 
 function Substitutions({ moments }: { moments: SubstitutionMoment[] }) {
   const t = useTheme();
+  const s = useStrings().plan.subs;
   const styles = useStyles();
   return (
     <Card>
-      <Heading>Substitutions</Heading>
-      {moments.length === 0 && <Muted>No substitutions.</Muted>}
+      <Heading>{s.heading}</Heading>
+      {moments.length === 0 && <Muted>{s.none}</Muted>}
       {moments.map((moment) => (
         <View key={moment.minute} style={styles.moment}>
           <Text variant="bodyStrong" tabular header>
-            {moment.halfTime ? `Half-time · ${moment.minute}'` : moment.label}
+            {moment.halfTime ? s.halfTime(moment.minute) : moment.label}
           </Text>
           {moment.changes.map((c, i) => (
             <View key={i} style={styles.change}>
@@ -133,7 +135,7 @@ function Substitutions({ moments }: { moments: SubstitutionMoment[] }) {
                 <Grow>
                   <Text>
                     <Text variant="bodyStrong">{c.on}</Text>
-                    <Text tone="muted">{` comes on · ${c.position}`}</Text>
+                    <Text tone="muted">{s.comesOn(c.position)}</Text>
                   </Text>
                 </Grow>
               </Row>
@@ -143,20 +145,20 @@ function Substitutions({ moments }: { moments: SubstitutionMoment[] }) {
                 <Grow>
                   <Text>
                     <Text>{c.off}</Text>
-                    <Text tone="muted">{c.offPosition === c.position ? ' goes off' : ` goes off · ${c.offPosition}`}</Text>
+                    <Text tone="muted">{c.offPosition === c.position ? s.goesOff : s.goesOffFrom(c.offPosition)}</Text>
                   </Text>
                 </Grow>
               </Row>
             </View>
           ))}
-          {moment.shifts.map((s, i) => (
+          {moment.shifts.map((sh, i) => (
             <Row key={`shift-${i}`} wrap={false} gap="sm">
-              <GroupBadge group={s.group} />
+              <GroupBadge group={sh.group} />
               <SubstitutionIcon name="shift" color={t.color.text.muted} />
               <Grow>
                 <Text>
-                  <Text>{s.name}</Text>
-                  <Text tone="muted">{` moves ${s.from} → ${s.to}`}</Text>
+                  <Text>{sh.name}</Text>
+                  <Text tone="muted">{s.moves(sh.from, sh.to)}</Text>
                 </Text>
               </Grow>
             </Row>
@@ -169,6 +171,8 @@ function Substitutions({ moments }: { moments: SubstitutionMoment[] }) {
 
 export default function PlanScreen() {
   const styles = useStyles();
+  const s = useStrings();
+  const t = s.plan;
   const { plan, error, formation, players, pending } = usePlan();
   const pinned = useStore((s) => s.match.pinned);
   const pin = useStore((s) => s.pin);
@@ -179,14 +183,16 @@ export default function PlanScreen() {
   if (!plan) {
     return (
       <Screen>
-        <Title>Plan</Title>
+        <Title>{s.screens.plan}</Title>
         <Card>
           <Muted>
             {pending
-              ? 'Making the plan…'
+              ? t.making
               : players.length < 11
-                ? `Select at least 11 players on the Match tab (now ${players.length}).`
-                : (error ?? '')}
+                ? t.selectAtLeast(players.length)
+                : error
+                  ? t.failed(error)
+                  : ''}
           </Muted>
         </Card>
       </Screen>
@@ -194,8 +200,8 @@ export default function PlanScreen() {
   }
 
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? id;
-  const markers = pitchMarkers(plan, formation, players, { pinned, notes: true });
-  const bench = benchMarkers(plan, players);
+  const markers = pitchMarkers(plan, formation, players, { pinned, notes: s.pitch });
+  const bench = benchMarkers(plan, players, s.pitch);
   const groups = rotationGroups(plan);
   const hasFullTime = plan.groups.some((g) => g.memberIds.length === 1);
   const hasPins = Object.keys(pinned).length > 0;
@@ -203,7 +209,7 @@ export default function PlanScreen() {
 
   return (
     <Screen>
-      <Title>Plan</Title>
+      <Title>{s.screens.plan}</Title>
       <View style={pending && styles.pending}>
         <Pitch
           formation={formation}
@@ -226,20 +232,18 @@ export default function PlanScreen() {
           <Row gap="xs">
             <GroupBadge group={undefined} />
             <Text variant="caption" tone="muted">
-              Full match
+              {t.fullMatch}
             </Text>
           </Row>
         )}
       </Row>
       <Muted>
-        {pending
-          ? 'Updating the plan…'
-          : 'Colours and letters show rotation groups; the bench shows who starts there and when they come on. Tap a position to choose who starts there.'}
+        {pending ? t.updating : t.legend}
       </Muted>
 
       {selected && (
         <Card>
-          <Heading>{`Who starts at ${slotLabel(formation, selected)}?`}</Heading>
+          <Heading>{t.whoStartsAt(slotLabel(formation, selected))}</Heading>
           <Row>
             {players.map((p) => (
               <Chip
@@ -256,7 +260,7 @@ export default function PlanScreen() {
           <Row>
             {pinned[selected] !== undefined && (
               <Button
-                label="Back to automatic"
+                label={t.backToAutomatic}
                 kind="secondary"
                 onPress={() => {
                   pin(selected, undefined);
@@ -264,7 +268,7 @@ export default function PlanScreen() {
                 }}
               />
             )}
-            <Button label="Cancel" kind="secondary" onPress={() => setSelected(undefined)} />
+            <Button label={s.common.cancel} kind="secondary" onPress={() => setSelected(undefined)} />
           </Row>
         </Card>
       )}
@@ -274,17 +278,17 @@ export default function PlanScreen() {
       {otherWarnings.length > 0 && (
         <Card tone="warning">
           <Text variant="heading" tone="warning" header>
-            Heads up
+            {t.headsUp}
           </Text>
           {otherWarnings.map((w, i) => (
-            <Text key={i} tone="warning">{`${nameOf(w.playerId)} is not rated as a goalkeeper`}</Text>
+            <Text key={i} tone="warning">{t.notRatedAsKeeper(nameOf(w.playerId))}</Text>
           ))}
         </Card>
       )}
 
       {plan.alternatives > 1 ? (
         <Button
-          label="Show another equally good plan"
+          label={t.anotherPlan}
           kind="secondary"
           onPress={() => {
             recalculate();
@@ -292,12 +296,12 @@ export default function PlanScreen() {
           }}
         />
       ) : (
-        <Muted>This is the only best plan for this squad.</Muted>
+        <Muted>{t.onlyBest}</Muted>
       )}
-      <Button label="Share lineup" onPress={() => router.push('/share')} />
+      <Button label={t.shareLineup} onPress={() => router.push('/share')} />
       {hasPins && (
         <Button
-          label="Reset to automatic lineup"
+          label={t.resetLineup}
           kind="secondary"
           onPress={() => {
             clearPins();
@@ -311,16 +315,16 @@ export default function PlanScreen() {
       <Substitutions moments={substitutionMoments(plan, players)} />
 
       <Card>
-        <Heading>Minutes played</Heading>
+        <Heading>{t.minutesPlayed}</Heading>
         {players
           .slice()
-          .sort((a, b) => plan.minutes[b.id] - plan.minutes[a.id] || a.name.localeCompare(b.name))
+          .sort((a, b) => plan.minutes[b.id] - plan.minutes[a.id] || a.name.localeCompare(b.name, s.locale))
           .map((p) => (
             <Row key={p.id} justify="space-between" wrap={false}>
               <Grow>
                 <Text>{p.name}</Text>
               </Grow>
-              <Text tone="muted" tabular>{`${plan.minutes[p.id]} min`}</Text>
+              <Text tone="muted" tabular>{t.minutes(plan.minutes[p.id])}</Text>
             </Row>
           ))}
       </Card>

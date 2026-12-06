@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import type { InvitePreview } from '../../core';
+import { useStrings } from '../../i18n';
 import { useStore } from '../../state/store';
 import { api, isCloudEnabled } from '../../sync/api';
 import { parseInviteCode } from '../../sync/helpers';
@@ -9,6 +10,8 @@ import { Button, Card, Heading, Muted, Notice, Screen, TextField } from '../../u
 
 /** Opened from an invite link: /join/<code>. */
 export default function JoinScreen() {
+  const s = useStrings();
+  const t = s.join;
   const { code: raw } = useLocalSearchParams<{ code: string }>();
   const code = parseInviteCode(String(raw ?? ''));
   const team = useStore((s) => s.team);
@@ -28,16 +31,16 @@ export default function JoinScreen() {
 
   if (!isCloudEnabled()) {
     return (
-      <Message text="Sharing a team isn't available in this version of the app." onDone={home} />
+      <Message text={s.team.unavailable} onDone={home} />
     );
   }
   if (!code) {
-    return <Message text="This invite link isn't complete. Ask the coach to send it again." onDone={home} />;
+    return <Message text={t.incomplete} onDone={home} />;
   }
   if (team) {
     return (
       <Message
-        text={`This phone is already in ${team.name}. To join another team, first leave ${team.name} on its team screen.`}
+        text={t.alreadyInTeam(team.name)}
         onDone={home}
       />
     );
@@ -60,40 +63,41 @@ export default function JoinScreen() {
       <Card>
         {preview ? (
           <>
-            <Heading>{`Join ${preview.teamName}`}</Heading>
+            <Heading>{t.title(preview.teamName)}</Heading>
             <Muted>
-              {`${preview.playerCount} player${preview.playerCount === 1 ? '' : 's'}, ${preview.memberCount} coach${preview.memberCount === 1 ? '' : 'es'}. You'll be able to edit the squad and make line-ups together.`}
+              {t.body(preview.playerCount, preview.memberCount)}
             </Muted>
             {ownPlayers > 0 && (
               <Notice error>
-                {`The ${ownPlayers} player${ownPlayers === 1 ? '' : 's'} on this phone will be replaced by the team's squad.`}
+                {t.replaces(ownPlayers)}
               </Notice>
             )}
-            <TextField label="Your name" value={yourName} onChangeText={setYourName} maxLength={40} autoComplete="name" />
+            <TextField label={s.team.yourName} value={yourName} onChangeText={setYourName} maxLength={40} autoComplete="name" />
             <Button
-              label={busy ? 'Joining…' : 'Join team'}
+              label={busy ? t.joining : t.join}
               onPress={join}
               disabled={busy || !yourName.trim()}
             />
           </>
         ) : (
-          <Muted>{error ? '' : 'Checking the invite…'}</Muted>
+          <Muted>{error ? '' : t.checking}</Muted>
         )}
         {error ? <Notice error>{error}</Notice> : null}
       </Card>
-      <Button label="Cancel" kind="secondary" onPress={home} />
-      <Button label="Privacy: what is shared" kind="secondary" onPress={() => router.push('/privacy')} />
+      <Button label={s.common.cancel} kind="secondary" onPress={home} />
+      <Button label={s.common.privacyLink} kind="secondary" onPress={() => router.push('/privacy')} />
     </Screen>
   );
 }
 
 function Message({ text, onDone }: { text: string; onDone: () => void }) {
+  const t = useStrings().join;
   return (
     <Screen>
       <Card>
         <Muted>{text}</Muted>
       </Card>
-      <Button label="Go to the squad" kind="secondary" onPress={onDone} />
+      <Button label={t.goToSquad} kind="secondary" onPress={onDone} />
     </Screen>
   );
 }

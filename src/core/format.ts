@@ -80,34 +80,64 @@ export function substitutionMoments(plan: Plan, players: Player[]): Substitution
   return moments.sort((a, b) => a.minute - b.minute);
 }
 
+/** The words in the shared message, so the app can send it in the coach's language. */
+export interface ShareMessageText {
+  title: string;
+  noSubstitutions: string;
+  substitutions: string;
+  halfTime: (minute: number) => string;
+  /** A substitute taking the position of the player going off. */
+  onFor: (on: string, off: string, position: string) => string;
+  /** A substitute coming on in a different position than the player going off (teammates shift). */
+  onAtFor: (on: string, position: string, off: string, offPosition: string) => string;
+  shift: (name: string, from: string, to: string) => string;
+  benchAtKickOff: (names: string) => string;
+}
+
+export const ENGLISH_SHARE_TEXT: ShareMessageText = {
+  title: 'Lineup',
+  noSubstitutions: 'No substitutions.',
+  substitutions: 'Substitutions',
+  halfTime: (minute) => `Half-time (${minute}')`,
+  onFor: (on, off, position) => `🟢 ${on} on for 🔴 ${off} (${position})`,
+  onAtFor: (on, position, off, offPosition) => `🟢 ${on} on (${position}) for 🔴 ${off} (${offPosition})`,
+  shift: (name, from, to) => `↔️ ${name}: ${from} → ${to}`,
+  benchAtKickOff: (names) => `Bench at kick-off: ${names}`,
+};
+
 /**
  * WhatsApp message with the substitutions per moment. Uses WhatsApp's *bold* markup. The starting
  * lineup goes along as an image.
  */
-export function formatShareMessage(plan: Plan, players: Player[], formationName: string, title = 'Lineup'): string {
-  const lines: string[] = [`⚽ *${title}* (${formationName})`];
+export function formatShareMessage(
+  plan: Plan,
+  players: Player[],
+  formationName: string,
+  text: ShareMessageText = ENGLISH_SHARE_TEXT,
+): string {
+  const lines: string[] = [`⚽ *${text.title}* (${formationName})`];
   const moments = substitutionMoments(plan, players);
 
   if (moments.length === 0) {
-    lines.push('', 'No substitutions.');
+    lines.push('', text.noSubstitutions);
   } else {
-    lines.push('', '*Substitutions*');
+    lines.push('', `*${text.substitutions}*`);
     for (const moment of moments) {
-      lines.push('', moment.halfTime ? `*Half-time (${moment.minute}')*` : `*${moment.label}*`);
+      lines.push('', `*${moment.halfTime ? text.halfTime(moment.minute) : moment.label}*`);
       for (const c of moment.changes) {
         lines.push(
           c.position === c.offPosition
-            ? `🟢 ${c.on} on for 🔴 ${c.off} (${c.position})`
-            : `🟢 ${c.on} on (${c.position}) for 🔴 ${c.off} (${c.offPosition})`,
+            ? text.onFor(c.on, c.off, c.position)
+            : text.onAtFor(c.on, c.position, c.off, c.offPosition),
         );
       }
-      for (const s of moment.shifts) lines.push(`↔️ ${s.name}: ${s.from} → ${s.to}`);
+      for (const s of moment.shifts) lines.push(text.shift(s.name, s.from, s.to));
     }
   }
 
   if (plan.startingBench.length > 0) {
     const name = (id: string) => players.find((p) => p.id === id)?.name ?? id;
-    lines.push('', `Bench at kick-off: ${plan.startingBench.map(name).join(', ')}`);
+    lines.push('', text.benchAtKickOff(plan.startingBench.map(name).join(', ')));
   }
   return lines.join('\n');
 }

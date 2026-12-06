@@ -1,11 +1,13 @@
-import { Tabs } from 'expo-router';
+import { router, Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../design';
-import { TabIcon } from '../../ui/icons';
+import { useStrings } from '../../i18n';
+import { SettingsButton, TabIcon } from '../../ui/icons';
 
 export default function TabsLayout() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const s = useStrings();
   return (
     <Tabs
       screenOptions={{
@@ -20,19 +22,20 @@ export default function TabsLayout() {
         tabBarLabelStyle: t.typography[t.component.tabBar.text],
         headerStyle: { backgroundColor: t.color.bg.surface },
         headerTitleStyle: t.navigation.headerTitle,
+        headerRight: () => <SettingsButton label={s.common.settings} onPress={() => router.push('/settings')} />,
       }}
     >
       <Tabs.Screen
         name="index"
-        options={{ title: 'Squad', tabBarIcon: ({ color, size }) => <TabIcon name="squad" color={color} size={size} /> }}
+        options={{ title: s.screens.squad, tabBarIcon: ({ color, size }) => <TabIcon name="squad" color={color} size={size} /> }}
       />
       <Tabs.Screen
         name="match"
-        options={{ title: 'Match', tabBarIcon: ({ color, size }) => <TabIcon name="match" color={color} size={size} /> }}
+        options={{ title: s.screens.match, tabBarIcon: ({ color, size }) => <TabIcon name="match" color={color} size={size} /> }}
       />
       <Tabs.Screen
         name="plan"
-        options={{ title: 'Plan', tabBarIcon: ({ color, size }) => <TabIcon name="plan" color={color} size={size} /> }}
+        options={{ title: s.screens.plan, tabBarIcon: ({ color, size }) => <TabIcon name="plan" color={color} size={size} /> }}
       />
     </Tabs>
   );

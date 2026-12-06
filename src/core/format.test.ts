@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getFormation } from './formations';
-import { formatShareMessage, slotLabel, substitutionMoments } from './format';
+import { ENGLISH_SHARE_TEXT, formatShareMessage, slotLabel, substitutionMoments } from './format';
 import { generatePlan } from './generate';
 import type { Player } from './types';
 
@@ -18,7 +18,7 @@ describe('share message', () => {
   const plan = generatePlan({ formation, players });
 
   it('lists every substitution once, grouped by moment, with names', () => {
-    const text = formatShareMessage(plan, players, formation.name, 'Sunday');
+    const text = formatShareMessage(plan, players, formation.name, { ...ENGLISH_SHARE_TEXT, title: 'Sunday' });
     expect(text.startsWith("⚽ *Sunday* (4-3-3)")).toBe(true);
     expect(text).toContain('*Substitutions*');
     expect(text.match(/🟢 .* on /g)).toHaveLength(plan.substitutions.length);

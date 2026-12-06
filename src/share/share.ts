@@ -3,16 +3,31 @@ import { Platform, Share } from 'react-native';
 import type Svg from 'react-native-svg';
 
 const FILE_NAME = 'lineup.png';
-export const IMAGE_SIZE = { width: 800, height: 1040 };
+/** Width of the image made on the web, in pixels; the height follows the drawing. */
+const WEB_IMAGE_WIDTH = 1080;
 
-/** Renders the mounted pitch to a PNG and returns it as base64. */
-export function captureImage(svg: Svg): Promise<string> {
+/**
+ * Renders the mounted pitch to a PNG and returns it as base64. `aspect` is the drawing's height divided
+ * by its width.
+ *
+ * On iOS and Android the image is made at the pitch's size on screen, in device pixels (sharp on any
+ * phone). Asking react-native-svg for another size there draws the pitch at its screen size into the
+ * corner of a larger, empty image, so no size is passed. The web draws to the size asked for.
+ */
+export function captureImage(svg: Svg, aspect: number, failed: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Could not create the image')), 10000);
-    (svg as unknown as { toDataURL: (cb: (b64: string) => void, o?: object) => void }).toDataURL((base64) => {
+    const timer = setTimeout(() => reject(new Error(failed)), 10000);
+    const done = (base64: string | undefined) => {
       clearTimeout(timer);
-      resolve(base64);
-    }, IMAGE_SIZE);
+      if (base64) resolve(base64);
+      else reject(new Error(failed));
+    };
+    const svgView = svg as unknown as { toDataURL: (cb: (b64?: string) => void, o?: object) => void };
+    if (Platform.OS === 'web') {
+      svgView.toDataURL(done, { width: WEB_IMAGE_WIDTH, height: Math.round(WEB_IMAGE_WIDTH * aspect) });
+    } else {
+      svgView.toDataURL(done);
+    }
   });
 }
 
@@ -30,11 +45,17 @@ function download(file: File) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/**
- * Shares the lineup image. Returns what happened so the UI can tell the user:
- * "shared" (system share sheet), or "downloaded" (web without file sharing).
- */
-export async function shareImage(base64: string, text?: string): Promise<'shared' | 'downloaded'> {
+/** What sharing did, so the UI can tell the user. */
+export type ShareResult =
+  /** The share sheet got the image and the text. */
+  | 'shared'
+  /** The share sheet got the image only; the text is on the clipboard (Android). */
+  | 'shared-text-copied'
+  /** The browser can't share files: the image was downloaded. */
+  | 'downloaded';
+
+/** Shares the lineup image and the message together, with one share sheet. */
+export async function shareImage(base64: string, text: string, dialogTitle: string): Promise<ShareResult> {
   if (Platform.OS === 'web') {
     const file = webFile(base64);
     const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
@@ -46,12 +67,21 @@ export async function shareImage(base64: string, text?: string): Promise<'shared
     download(file);
     return 'downloaded';
   }
-  const [{ File: NativeFile, Paths }, Sharing] = await Promise.all([import('expo-file-system'), import('expo-sharing')]);
+  const { File: NativeFile, Paths } = await import('expo-file-system');
   const file = new NativeFile(Paths.cache, FILE_NAME);
   // async since SDK 58: wait, or the share sheet could get a half-written image
   await file.write(base64, { encoding: 'base64' });
-  await Sharing.shareAsync(file.uri, { mimeType: 'image/png', dialogTitle: 'Share lineup' });
-  return 'shared';
+  if (Platform.OS === 'ios') {
+    // iOS's share sheet takes a file and a text in one go: WhatsApp, Messages and Mail get both.
+    await Share.share({ url: file.uri, message: text });
+    return 'shared';
+  }
+  // Android's share intent from React Native carries text only, and expo-sharing a file only: share
+  // the image and put the text on the clipboard to paste with it.
+  await Clipboard.setStringAsync(text);
+  const Sharing = await import('expo-sharing');
+  await Sharing.shareAsync(file.uri, { mimeType: 'image/png', dialogTitle });
+  return 'shared-text-copied';
 }
 
 export async function shareText(text: string): Promise<'shared' | 'copied'> {

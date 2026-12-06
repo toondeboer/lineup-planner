@@ -10,6 +10,7 @@ import {
   type TextStyle,
 } from 'react-native';
 import { groupColor, groupLetter, makeStyles, useTheme, type TextVariant } from '../design';
+import { useStrings } from '../i18n';
 
 export function Screen({ children }: { children: ReactNode }) {
   const styles = useStyles();
@@ -275,11 +276,12 @@ export function Grow({ children }: { children: ReactNode }) {
 export function GroupBadge({ group }: { group: number | undefined }) {
   const t = useTheme();
   const styles = useStyles();
+  const s = useStrings().pitch;
   const full = group === undefined;
   return (
     <View
       style={[styles.groupBadge, { backgroundColor: groupColor(t, group) }]}
-      accessibilityLabel={full ? 'Plays the full match' : `Group ${groupLetter(group)}`}
+      accessibilityLabel={full ? s.fullMatch : s.group(groupLetter(group))}
     >
       <Text
         variant={t.component.groupBadge.text}

@@ -61,6 +61,11 @@ export interface Plan {
   optimal: boolean;
   /** How many equally good plans there are to choose from with "recalculate" (capped). */
   alternatives: number;
+  /**
+   * Outfield players who play the whole match in one of the equally good plans (empty when the squad
+   * has no room for a full-match player). Choosing one of them keeps the plan as good.
+   */
+  fullTimeOptions: string[];
 }
 
 /** Slot id -> player id on the pitch at the given minute (substitutions at that minute applied). */

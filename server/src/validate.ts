@@ -13,6 +13,8 @@ export const LIMITS = {
   pins: 11,
   /** Players with temporary ratings for the match. */
   tempRatings: 40,
+  /** Players chosen to play the whole match (at most every outfield place). */
+  fullTimeIds: 10,
 } as const;
 
 /** A request body or field that is not valid. Becomes a 400 with `error: <code>`. */
@@ -112,6 +114,7 @@ const MATCH_FIELDS: { [K in keyof MatchState]: (v: unknown) => MatchState[K] } =
     if (v !== 'lines' && v !== 'equal') throw new InvalidError('rotation');
     return v;
   },
+  fullTimeIds: (v) => ids(v, 'fullTimeIds', LIMITS.fullTimeIds),
   tempRatings: (v) => {
     const entries = Object.entries(object(v, 'tempRatings'));
     if (entries.length > LIMITS.tempRatings) throw new InvalidError('tempRatings');

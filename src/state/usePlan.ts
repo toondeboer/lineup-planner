@@ -82,6 +82,7 @@ function plan(inputs: Inputs, onDone: () => void): () => void {
         goalkeeperIds: match.goalkeeperIds.length ? match.goalkeeperIds : undefined,
         pinned: match.pinned,
         strictSwaps: match.strictSwaps,
+        fullTimeIds: match.fullTimeIds ?? [],
         seed: match.seed ? match.seed : undefined,
         timeLimitMs: TIME_LIMIT_MS,
       });

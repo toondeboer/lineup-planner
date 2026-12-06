@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OUTFIELD_SLOTS, planGroupSizes } from './groups';
+import { OUTFIELD_SLOTS, candidateSizings, planGroupSizes } from './groups';
 
 describe('planGroupSizes', () => {
   it.each([
@@ -16,8 +16,14 @@ describe('planGroupSizes', () => {
   });
 
   it('uses larger groups for small squads', () => {
-    expect(planGroupSizes(13).groupSizes).toEqual([5, 4, 4]);
     expect(planGroupSizes(12).groupSizes).toEqual([6, 6]);
+  });
+
+  it("never uses a group of 5 (substitutions at 18'), but groups of 4 and a full-match player", () => {
+    expect(planGroupSizes(13)).toMatchObject({ groupSizes: [4, 4, 4], fullTime: 1 });
+    for (let n = 10; n <= 20; n++) {
+      for (const sizing of candidateSizings(n)) expect(sizing.groupSizes).not.toContain(5);
+    }
   });
 
   it('keeps everyone full-time with exactly 10 outfield players', () => {

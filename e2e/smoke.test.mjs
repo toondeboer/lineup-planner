@@ -183,3 +183,22 @@ test('the language setting switches the app to Dutch and back', async () => {
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('14 players: substitutions at 22, 45 and 67, and the coach picks who plays the whole match', async () => {
+  const fourteen = { ...saved, state: { ...saved.state, squad: squad.slice(0, 14), match: { ...saved.state.match, availableIds: squad.slice(0, 14).map((p) => p.id) } } };
+  const { page, errors } = await open('/plan', fourteen);
+  await page.getByRole('heading', { name: 'Whole match' }).waitFor();
+  assert.equal(await page.getByText(/^18'$/).count(), 0);
+  await page.getByText("22'").first().waitFor();
+  const before = await page.getByText(/plays the whole match\.$/).first().textContent();
+  // the whole-match card comes after any open-position cards
+  await page.getByRole('button', { name: 'Show everyone' }).last().click();
+  // pick someone who is not playing the whole match now
+  const other = names.slice(0, 13).find((n) => !before.startsWith(`${n} `));
+  await page.getByRole('button', { name: other, exact: true }).last().click();
+  await page.getByText(`${other} plays the whole match.`).first().waitFor();
+  await page.getByRole('button', { name: 'Back to automatic' }).click();
+  await page.getByText(before).first().waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});

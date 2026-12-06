@@ -66,6 +66,14 @@ substitution minutes are then recalculated around them: the players you leave ou
 starting XI become the substitutes, one per group. Pinning a slot to a keeper chooses who
 starts in goal.
 
+## Whole-match players
+
+Rotation groups of 5 are never used: they substitute at 18', 36', 54' and 72'. With 13 outfield
+players that means three groups of 4 (substitutions at 22', 45' and 67') and one player on the
+pitch for the whole match. The Plan tab lists who can play the whole match in an equally good
+plan; the coach can pick one of them, or anyone else (`match.fullTimeIds`), and the planner makes
+the best plan around that choice.
+
 ## Sharing
 
 The Plan tab has a **Share lineup** button. The share screen renders the starting XI as a PNG

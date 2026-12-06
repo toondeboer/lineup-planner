@@ -30,6 +30,13 @@ interface Store {
   /** A rating for this match only; `undefined` removes it. */
   setTempRating: (playerId: string, role: Role, rating: Rating | undefined) => void;
   clearTempRatings: () => void;
+  /**
+   * Chooses (or un-chooses) a player to play the whole match. `room` is how many full-match places the
+   * plan has: choosing more replaces the earliest choice.
+   */
+  toggleFullTime: (playerId: string, room: number) => void;
+  /** Lets the planner choose who plays the whole match again. */
+  clearFullTime: () => void;
   setFormation: (id: string) => void;
   toggleGoalkeeper: (id: string) => void;
   pin: (slotId: string, playerId: string | undefined) => void;
@@ -75,7 +82,7 @@ export const useStore = create<Store>()(
           return {
             squad,
             // keep the match settings (formation, swaps); start from a clean lineup
-            match: { ...s.match, availableIds: squad.map((p) => p.id), goalkeeperIds: [], pinned: {}, seed: 0, tempRatings: {} },
+            match: { ...s.match, availableIds: squad.map((p) => p.id), goalkeeperIds: [], pinned: {}, seed: 0, tempRatings: {}, fullTimeIds: [] },
           };
         }),
       removeDemoSquad: () =>
@@ -123,6 +130,15 @@ export const useStore = create<Store>()(
           return { match: { ...s.match, tempRatings } };
         }),
       clearTempRatings: () => set((s) => ({ match: { ...s.match, tempRatings: {} } })),
+      toggleFullTime: (playerId, room) =>
+        set((s) => {
+          const chosen = s.match.fullTimeIds ?? [];
+          const fullTimeIds = chosen.includes(playerId)
+            ? chosen.filter((id) => id !== playerId)
+            : [...chosen, playerId].slice(-Math.max(1, room));
+          return { match: { ...s.match, fullTimeIds } };
+        }),
+      clearFullTime: () => set((s) => ({ match: { ...s.match, fullTimeIds: [] } })),
       setFormation: (formationId) => set((s) => ({ match: { ...s.match, formationId, pinned: {} } })),
       toggleGoalkeeper: (id) =>
         set((s) => {

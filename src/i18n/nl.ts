@@ -146,6 +146,17 @@ export const nl: Strings = {
       showEveryone: 'Toon iedereen',
       footer: 'De beoordeling geldt alleen voor deze wedstrijd; je kunt hem verwijderen op het tabblad Wedstrijd.',
     },
+    whole: {
+      heading: 'Hele wedstrijd',
+      plays: (names, count) => `${names} ${count === 1 ? 'speelt' : 'spelen'} de hele wedstrijd.`,
+      pick: (count) =>
+        count === 1
+          ? 'Tik op een speler om te kiezen wie de hele wedstrijd speelt.'
+          : `Tik op spelers om te kiezen wie de hele wedstrijd spelen (${count}).`,
+      equallyGood: 'Net zo goed als het beste plan:',
+      others: 'Anderen (het plan kan iets minder goed worden):',
+      chosen: 'Jouw keuze. Het plan is het beste plan met deze keuze.',
+    },
     subs: {
       heading: 'Wissels',
       none: 'Geen wissels.',

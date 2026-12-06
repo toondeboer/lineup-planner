@@ -22,6 +22,11 @@ export interface MatchState {
   rotation: 'lines' | 'equal';
   /** Ratings for this match only, on top of the player's own: player id -> role -> rating. */
   tempRatings: Record<string, Partial<Record<Role, Rating>>>;
+  /**
+   * Players the coach chose to play the whole match, when the squad size leaves room for that. Empty
+   * means the planner chooses. Older saves and teams may lack it.
+   */
+  fullTimeIds: string[];
 }
 
 export const emptyMatch: MatchState = {
@@ -34,6 +39,7 @@ export const emptyMatch: MatchState = {
   strictSwaps: false,
   rotation: 'equal',
   tempRatings: {},
+  fullTimeIds: [],
 };
 
 /** Removes a player from the match (availability, guests, keeper choice, pins and temporary ratings). */
@@ -45,6 +51,7 @@ export function withoutPlayer(match: MatchState, id: string): MatchState {
     goalkeeperIds: match.goalkeeperIds.filter((p) => p !== id),
     pinned: Object.fromEntries(Object.entries(match.pinned).filter(([, p]) => p !== id)),
     tempRatings: Object.fromEntries(Object.entries(match.tempRatings ?? {}).filter(([p]) => p !== id)),
+    fullTimeIds: (match.fullTimeIds ?? []).filter((p) => p !== id),
   };
 }
 

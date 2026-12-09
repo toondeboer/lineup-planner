@@ -373,7 +373,12 @@ export const en = {
       keeper: ['GK', 'Minutes in goal'],
       goals: ['G', 'Goals'],
       assists: ['A', 'Assists'],
+      goalsPerMatch: ['G/MP', 'Goals per match'],
+      assistsPerMatch: ['A/MP', 'Assists per match'],
       involvement: ['G+A/MP', 'Goals and assists per match'],
+      goalsPer90: ['G/90', 'Goals per 90 minutes played'],
+      assistsPer90: ['A/90', 'Assists per 90 minutes played'],
+      involvementPer90: ['G+A/90', 'Goals and assists per 90 minutes played'],
     } as Record<string, [string, string]>,
     explain:
       "Owed: a fair share of the outfield minutes a player was there for, minus the minutes they played. When plans are equally good, whoever is owed most gets the extra minutes, and whoever started on the bench least often starts there.",

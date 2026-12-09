@@ -12,8 +12,17 @@ export const STAT_KEYS = [
   'keeper',
   'goals',
   'assists',
+  'goalsPerMatch',
+  'assistsPerMatch',
   'involvement',
+  'goalsPer90',
+  'assistsPer90',
+  'involvementPer90',
 ] as const;
+
+/** Per 90 minutes played: what a player adds in a full match's worth of their time on the pitch. */
+const per90 = (n: number, t: SeasonTotals) => (t.played > 0 ? (90 * n) / t.played : 0);
+const perMatch = (n: number, t: SeasonTotals) => (t.matches > 0 ? n / t.matches : 0);
 
 export type StatKey = (typeof STAT_KEYS)[number];
 
@@ -40,14 +49,27 @@ export function statValue(key: StatKey, t: SeasonTotals): number {
       return t.goals;
     case 'assists':
       return t.assists;
+    case 'goalsPerMatch':
+      return perMatch(t.goals, t);
+    case 'assistsPerMatch':
+      return perMatch(t.assists, t);
     case 'involvement':
-      return t.matches > 0 ? (t.goals + t.assists) / t.matches : 0;
+      return perMatch(t.goals + t.assists, t);
+    case 'goalsPer90':
+      return per90(t.goals, t);
+    case 'assistsPer90':
+      return per90(t.assists, t);
+    case 'involvementPer90':
+      return per90(t.goals + t.assists, t);
   }
 }
 
-/** A column's value as shown: whole numbers, a sign for minutes owed, one decimal for per-match ratios. */
+/** Columns with fractions: goals and assists per match or per 90 minutes. */
+const RATIOS: readonly StatKey[] = ['goalsPerMatch', 'assistsPerMatch', 'involvement', 'goalsPer90', 'assistsPer90', 'involvementPer90'];
+
+/** A column's value as shown: whole numbers, a sign for minutes owed, two decimals for goal ratios. */
 export function formatStat(key: StatKey, value: number): string {
-  if (key === 'involvement') return value.toFixed(1);
+  if (RATIOS.includes(key)) return value.toFixed(2);
   const n = Math.round(value);
   if (key === 'owed') return n > 0 ? `+${n}` : String(n);
   return String(n);

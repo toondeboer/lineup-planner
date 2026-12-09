@@ -157,6 +157,14 @@ describe('seasonTotals', () => {
     expect(t.b).toMatchObject({ goals: 1, assists: 1 });
     expect(seasonRecord(history)).toEqual({ played: 3, won: 1, drawn: 1, lost: 1, goalsFor: 4, goalsAgainst: 3 });
     expect(seasonRecord(history, '2026-09-10').played).toBe(2);
+    // a: 2 goals and 1 assist in 4 matches of 90 minutes
+    expect(statValue('goalsPerMatch', t.a)).toBe(0.5);
+    expect(statValue('assistsPerMatch', t.a)).toBe(0.25);
+    expect(statValue('involvement', t.a)).toBe(0.75);
+    expect(statValue('goalsPer90', t.a)).toBe(0.5);
+    expect(statValue('involvementPer90', t.a)).toBe(0.75);
+    expect(formatStat('goalsPer90', statValue('goalsPer90', t.b))).toBe('0.25');
+    expect(statValue('goalsPer90', { ...t.a, played: 0 })).toBe(0);
   });
 
   it('sorts the table by any column, ties by name', () => {
@@ -173,7 +181,7 @@ describe('seasonTotals', () => {
     expect(sortStats(rows, { key: 'name', descending: true }).map((r) => r.id)).toEqual(['cas', 'bo', 'anna']);
     expect(statValue('share', t.bo)).toBe(50);
     expect(formatStat('owed', statValue('owed', t.bo))).toBe('+15');
-    expect(formatStat('involvement', 0)).toBe('0.0');
+    expect(formatStat('involvement', 0)).toBe('0.00');
   });
 
   it('moves dates by days', () => {

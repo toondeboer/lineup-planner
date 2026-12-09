@@ -388,7 +388,12 @@ export const nl: Strings = {
       keeper: ['Keeper', 'Minuten in het doel'],
       goals: ['G', 'Goals'],
       assists: ['A', 'Assists'],
+      goalsPerMatch: ['G/W', 'Goals per wedstrijd'],
+      assistsPerMatch: ['A/W', 'Assists per wedstrijd'],
       involvement: ['G+A/W', 'Goals en assists per wedstrijd'],
+      goalsPer90: ['G/90', 'Goals per 90 gespeelde minuten'],
+      assistsPer90: ['A/90', 'Assists per 90 gespeelde minuten'],
+      involvementPer90: ['G+A/90', 'Goals en assists per 90 gespeelde minuten'],
     },
     explain:
       'Tegoed: een eerlijk deel van de veldminuten dat een speler erbij was, min de gespeelde minuten. Als plannen even goed zijn, krijgt wie het meeste tegoed heeft de extra minuten, en begint wie het minst vaak op de bank begon op de bank.',

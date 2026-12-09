@@ -120,6 +120,8 @@ test('forcing a starter recalculates the plan', async () => {
   const { page } = await open('/plan');
   await page.click('[aria-label^="Slot ST"]');
   await page.getByRole('button', { name: 'Tim', exact: true }).click();
+  // wait for the comparison with the best plan, which adds a legend and moves the buttons down
+  await page.getByText(/^Your changes /).waitFor();
   await page.getByRole('button', { name: 'Reset to automatic lineup' }).waitFor();
   await page.getByRole('button', { name: 'Reset to automatic lineup' }).click();
   assert.equal(await page.getByRole('button', { name: 'Reset to automatic lineup' }).count(), 0);
@@ -270,6 +272,12 @@ test('after the match: score, scorers, minutes, and the Stats tab', async () => 
   // played 90 (-21), the others 67 or 68 (+1 or +2), the keeper 0
   assert.equal(await page.getByText('-21', { exact: true }).count(), 1);
   assert.equal(await page.getByText(/^\+[12]$/).count(), 12);
+  // every column header is readable in full: nothing cut off
+  const clipped = await page.$$eval('[aria-label^="Sort by "]', (headers) =>
+    headers.filter((h) => [...h.querySelectorAll('div')].some((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)).map((h) => h.textContent),
+  );
+  assert.deepEqual(clipped, []);
+  assert.equal(await page.locator('[aria-label^="Sort by "]').count(), 17);
   // sort by goals: Jan first
   await page.getByRole('button', { name: 'Sort by Goals', exact: true }).click();
   const firstName = await page.locator('text=Jan').first().boundingBox();

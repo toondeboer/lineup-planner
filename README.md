@@ -105,8 +105,9 @@ balances always add up to 0.
 
 The **Stats** tab (`src/app/(tabs)/stats.tsx`) shows the results (won, drawn, lost, goals) and a table per player
 that sorts by any column (tap a header; again to reverse): matches, minutes, bench minutes, minutes owed, % of
-available minutes on the pitch, minutes per match, bench starts, minutes in goal, goals, assists, and goals +
-assists per match (`src/core/stats.ts`). **Start a new season** moves the start to today; earlier matches are
+available minutes on the pitch, minutes per match, bench starts, minutes in goal, goals, assists, and goals,
+assists and both per match and per 90 minutes played (`src/core/stats.ts`). Columns are as wide as their
+header, so no label is cut off. **Start a new season** moves the start to today; earlier matches are
 kept but stop counting.
 
 **In the planner** (`season` in `LineupInput`) the season only breaks ties: among the plans with the best fit, it

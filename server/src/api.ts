@@ -293,8 +293,21 @@ async function patchMatch({ body, deps, caller }: Ctx) {
   return ok({ version: await deps.repo.patchMatch(caller.teamId, fields) });
 }
 
+/** JSON with object keys sorted: DynamoDB doesn't keep the order of keys in a stored object. */
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined);
+    return `{${entries
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
 /** A played match without who saved it when, to tell whether anything really changed. */
-const content = ({ changedBy: _by, changedAt: _at, ...rest }: PlayedMatch) => JSON.stringify(rest);
+const content = ({ changedBy: _by, changedAt: _at, ...rest }: PlayedMatch) => stableJson(rest);
 
 const nameOf = (team: TeamData, memberId: string) => team.members.find((m) => m.id === memberId)?.displayName ?? '';
 

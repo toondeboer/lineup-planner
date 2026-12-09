@@ -355,8 +355,9 @@ describe('admins and history', () => {
     await t.call('PUT', '/played/m1', { token: a.token, body: played(90) });
     t.advance(60_000);
     await t.call('PUT', '/played/m1', { token: b.token, body: played(60) });
-    // saving the same again is not a new version
-    await t.call('PUT', '/played/m1', { token: b.token, body: played(60) });
+    // saving the same again is not a new version, whatever the order of its fields
+    const same = played(60);
+    await t.call('PUT', '/played/m1', { token: b.token, body: { players: same.players, matchMinutes: 90, date: same.date } });
     const team = await teamOf(t, a.token);
     expect(team.played?.[0]).toMatchObject({ changedBy: 'Coach B' });
     const res = await t.call('GET', '/played/m1/versions', { token: b.token });

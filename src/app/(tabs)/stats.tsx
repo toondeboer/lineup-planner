@@ -1,8 +1,9 @@
+import { router } from 'expo-router';
 import { localDate, seasonRecord } from '../../core';
 import { useStrings } from '../../i18n';
 import { useSeasonTotals } from '../../state/season';
 import { useStore } from '../../state/store';
-import { Button, Card, ConfirmButton, Grow, Heading, Muted, Row, Screen, Text, Title } from '../../ui/components';
+import { Button, Card, Chip, ConfirmButton, Grow, Heading, Muted, Row, Screen, Text, Title } from '../../ui/components';
 import { StatsLegend, StatsTable } from '../../ui/StatsTable';
 
 /** "7 Dec 2026" in the app's language. */
@@ -18,7 +19,6 @@ export default function StatsScreen() {
   const squad = useStore((st) => st.squad);
   const played = useStore((st) => st.played);
   const seasonStart = useStore((st) => st.match.seasonStart ?? '');
-  const deletePlayed = useStore((st) => st.deletePlayed);
   const setSeasonStart = useStore((st) => st.setSeasonStart);
   const totals = useSeasonTotals();
 
@@ -55,15 +55,24 @@ export default function StatsScreen() {
       {counted.length > 0 && (
         <Card>
           <Heading>{t.matches}</Heading>
-          {[...counted].reverse().map((m) => (
-            <Row key={m.id} justify="space-between" wrap={false}>
-              <Grow>
-                <Text>{dateLabel(m.date, s.locale)}</Text>
-                <Muted>{t.matchLine(Object.keys(m.players).length, m.score ? `${m.score.for}–${m.score.against}` : undefined)}</Muted>
-              </Grow>
-              <ConfirmButton label={t.delete} confirmLabel={t.deleteConfirm} kind="secondary" onConfirm={() => deletePlayed(m.id)} />
-            </Row>
-          ))}
+          {[...counted].reverse().map((m) => {
+            // goals we scored that nobody has filled in yet: a nudge to complete them
+            const unknown = (m.score?.for ?? 0) - (m.goals ?? []).filter((g) => g.scorerId || g.ownGoal).length;
+            return (
+              <Row key={m.id} justify="space-between" wrap={false}>
+                <Grow>
+                  <Text>{dateLabel(m.date, s.locale)}</Text>
+                  <Muted>{t.matchLine(Object.keys(m.players).length, m.score ? `${m.score.for}–${m.score.against}` : undefined)}</Muted>
+                  {unknown > 0 && (
+                    <Text variant="caption" tone="warning">
+                      {t.unknownScorers(unknown)}
+                    </Text>
+                  )}
+                </Grow>
+                <Chip label={t.edit} onPress={() => router.push(`/edit-match/${m.id}`)} />
+              </Row>
+            );
+          })}
         </Card>
       )}
 

@@ -284,6 +284,25 @@ test('after the match: score, scorers, minutes, and the Stats tab', async () => 
   const gerrit = await page.locator('text=Gerrit').first().boundingBox();
   assert.ok(firstName.y < gerrit.y);
 
+  // a goal saved without its scorer can be filled in later
+  await page.getByText('Saved matches').waitFor();
+  await page.goto(`${base}/played`);
+  await page.getByText('This replaces the match already saved for this day.').waitFor();
+  await page.getByRole('button', { name: 'Us: one goal more' }).click();
+  await page.getByRole('button', { name: 'Them: one goal more' }).click();
+  await page.getByRole('button', { name: "Don't know" }).click();
+  await page.getByRole('button', { name: 'Save the match' }).click();
+  await page.goto(`${base}/stats`);
+  await page.getByText('1 goal without a scorer').waitFor();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByText('Who scored goal 1?').waitFor();
+  await page.getByRole('button', { name: 'Piet', exact: true }).click();
+  await page.getByRole('button', { name: 'No assist' }).click();
+  await page.getByText('Goal 1: Piet').waitFor();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByText('1–1 · 14 players').waitFor();
+  assert.equal(await page.getByText('1 goal without a scorer').count(), 0);
+
   // the same day again, now with an injury: it replaces the saved match
   await page.goto(`${base}/played`);
   await page.getByText('This replaces the match already saved for this day.').waitFor();

@@ -64,6 +64,7 @@ function AppStack() {
         <Stack.Screen name="privacy" options={{ presentation: 'modal', title: s.privacy }} />
         <Stack.Screen name="settings" options={{ presentation: 'modal', title: s.settings }} />
         <Stack.Screen name="played" options={{ presentation: 'modal', title: s.played }} />
+        <Stack.Screen name="edit-match/[id]" options={{ presentation: 'modal', title: s.editMatch }} />
       </Stack>
     </>
   );

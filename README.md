@@ -97,6 +97,21 @@ language; **Settings** (gear in the tab headers) can pick one, stored on the dev
 abbreviations (GK, CB, ST…) stay English in every language. Core functions that make text
 (`formatShareMessage`, `describeRotation`) take the words as a parameter, English by default.
 
+## Backups and saved data
+
+**Settings → Backup** saves the squad (players, ratings, guests) as a JSON file: through the share sheet
+on a phone, as a download in a browser. **Restore from a backup** reads such a file back: players are
+added, a player with the same id or name gets the backup's ratings, and nobody is removed, so it is safe
+in a shared team too. The file never holds the shared-team membership. Format and checks:
+`src/core/backup.ts`; picking and saving files: `src/share/backupFile.ts` (expo-file-system's picker, no
+extra native module).
+
+The app's own save (AsyncStorage, key `lineup-planner`) is repaired on every load (`src/core/sanitize.ts`):
+damaged players are dropped and damaged match fields reset, instead of crashing the app or being sent to
+the shared team. When the saved shape changes, raise `PERSIST_VERSION` in `src/state/persisted.ts` and add
+a step to `MIGRATIONS`. A save from a newer version (after going back to an older build) is kept rather
+than thrown away.
+
 ## Deploying the web app (Vercel)
 
 `vercel.json` is set up for a static deploy: it builds with `npx expo export --platform web --clear`,

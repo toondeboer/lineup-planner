@@ -74,3 +74,22 @@ describe('temporary ratings', () => {
     expect(useStore.getState().match.tempRatings).toEqual({});
   });
 });
+
+describe('restoreBackup', () => {
+  it('adds new players as available and updates the rest, keeping everyone', () => {
+    useStore.setState({ squad: [player('a'), player('keep')], match: { ...emptyMatch, availableIds: ['keep'] } });
+    const result = useStore.getState().restoreBackup([player('a', { ratings: { GK: 3 } }), player('new')]);
+    expect(result).toEqual({ added: 1, updated: 1 });
+    const { squad, match } = useStore.getState();
+    expect(squad.map((p) => p.id)).toEqual(['a', 'keep', 'new']);
+    expect(squad[0].ratings).toEqual({ GK: 3 });
+    expect(match.availableIds).toEqual(['keep', 'new']);
+  });
+
+  it('changes nothing when the squad already matches', () => {
+    useStore.setState({ squad: [player('a')], match: { ...emptyMatch } });
+    const before = useStore.getState();
+    expect(useStore.getState().restoreBackup([player('a')])).toEqual({ added: 0, updated: 0 });
+    expect(useStore.getState()).toBe(before);
+  });
+});

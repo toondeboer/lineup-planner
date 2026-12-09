@@ -294,6 +294,29 @@ export const nl: Strings = {
     languageHint: 'De app en het opstellingsbericht dat je deelt gebruiken deze taal.',
   },
 
+  backup: {
+    heading: 'Back-up',
+    intro:
+      'Maak een back-up van je selectie en de beoordelingen, om ze veilig te bewaren of naar een nieuwe telefoon of browser over te zetten. Bewaar het bestand in Bestanden, iCloud Drive of een chat met jezelf.',
+    save: 'Back-up maken',
+    dialogTitle: 'Back-up van de selectie bewaren',
+    restore: 'Back-up terugzetten',
+    restoreHint: 'Spelers uit de back-up worden toegevoegd, en spelers met dezelfde naam krijgen de beoordelingen uit de back-up. Er wordt niemand verwijderd.',
+    noPlayers: 'Voeg eerst spelers toe; er is nog niets om te bewaren.',
+    restored: (added, updated) =>
+      [added > 0 ? `${plural(added, 'speler', 'spelers')} toegevoegd` : '', updated > 0 ? `${plural(updated, 'speler', 'spelers')} bijgewerkt` : '']
+        .filter(Boolean)
+        .join(', ') + '.',
+    unchanged: 'Je selectie is al gelijk aan deze back-up.',
+    skipped: (n) => `${plural(n, 'speler', 'spelers')} in het bestand ${n === 1 ? 'kon' : 'konden'} niet worden gelezen en ${n === 1 ? 'is' : 'zijn'} overgeslagen.`,
+    notBackup: 'Dat bestand is geen back-up van een selectie uit Bench Logistics.',
+    newer: 'Deze back-up is gemaakt met een nieuwere versie van de app. Werk de app bij en probeer het opnieuw.',
+    empty: 'Er staan geen spelers in deze back-up.',
+    tooMany: (max) => `Deze back-up heeft meer dan ${max} spelers, het maximum voor een selectie.`,
+    failed: 'Dat bestand kon niet worden gelezen.',
+    saveFailed: 'De back-up kon niet worden bewaard.',
+  },
+
   privacy: {
     withoutHeading: 'Zonder delen',
     without: [

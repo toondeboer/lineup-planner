@@ -1,8 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { demoSquad, emptyMatch, withTempRatings, withoutPlayer, type MatchState, type Player, type Rating, type Role } from '../core';
-import { emptySync, mergePersisted, type SyncState, type TeamLink } from './persisted';
+import { demoSquad, emptyMatch, restoreSquad, withTempRatings, withoutPlayer, type MatchState, type Player, type Rating, type Role } from '../core';
+import { emptySync, mergePersisted, migratePersisted, PERSIST_VERSION, type SyncState, type TeamLink } from './persisted';
 
 export type { MatchState, SyncState, TeamLink };
 
@@ -37,6 +37,11 @@ interface Store {
   toggleFullTime: (playerId: string, room: number) => void;
   /** Lets the planner choose who plays the whole match again. */
   clearFullTime: () => void;
+  /**
+   * Puts the players from a backup into the squad (see `restoreSquad`): nobody is removed, and new
+   * players are available for the match. Returns how many were added and updated.
+   */
+  restoreBackup: (players: Player[]) => { added: number; updated: number };
   setFormation: (id: string) => void;
   toggleGoalkeeper: (id: string) => void;
   pin: (slotId: string, playerId: string | undefined) => void;
@@ -55,7 +60,7 @@ export const newId = () => Math.random().toString(36).slice(2, 10);
 
 export const useStore = create<Store>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       squad: [],
       match: emptyMatch,
       team: null,
@@ -139,6 +144,14 @@ export const useStore = create<Store>()(
           return { match: { ...s.match, fullTimeIds } };
         }),
       clearFullTime: () => set((s) => ({ match: { ...s.match, fullTimeIds: [] } })),
+      restoreBackup: (players) => {
+        const s = get();
+        const { squad, added, updated } = restoreSquad(s.squad, players);
+        if (added.length + updated.length > 0) {
+          set({ squad, match: { ...s.match, availableIds: [...s.match.availableIds, ...added] } });
+        }
+        return { added: added.length, updated: updated.length };
+      },
       setFormation: (formationId) => set((s) => ({ match: { ...s.match, formationId, pinned: {} } })),
       toggleGoalkeeper: (id) =>
         set((s) => {
@@ -168,8 +181,8 @@ export const useStore = create<Store>()(
     {
       name: 'lineup-planner',
       storage: createJSONStorage(() => AsyncStorage),
-      version: 1,
-      // older saves lack newer fields; keep `version` at 1 (see mergePersisted)
+      version: PERSIST_VERSION,
+      migrate: migratePersisted,
       merge: mergePersisted,
     },
   ),

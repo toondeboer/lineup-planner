@@ -3,7 +3,7 @@
 Open work for Bench Logistics, split into product (what coaches get) and technical (how the code holds up).
 Each item has a rough **value** (H/M/L) and **effort** (S/M/L). Tick items off here as they land.
 
-_Last reviewed: 2026-12-05._
+_Last reviewed: 2026-12-09._
 
 ## Where we are
 
@@ -48,8 +48,9 @@ Still open from the README status table: image sharing on a phone, and everythin
 - [ ] **Per-player constraints** (H / M): "plays the whole match", "max N minutes" (fitness, back from injury),
   "arrives at 30'", "not on the bench at kick-off". It extends `PlanInput`; the group sizing must handle
   players with fixed minutes.
-- [ ] **Backup and restore** (H / S). Export and import the squad as a JSON file or share link. Today clearing
-  browser data wipes the squad, and moving to a new phone means typing everything again.
+- [x] **Backup and restore** (H / S). Settings → Backup saves the squad as a JSON file and restores it (adds and
+  updates, never removes). Still open: a share link instead of a file, and a reminder to back up a squad that
+  isn't in a shared team.
 - [ ] **Finish the native share device test** (M / S). iOS now shares image and text in one share sheet (fixed
   the image drawn small in the top-left corner); check it with WhatsApp on a TestFlight build. Android untested.
 
@@ -139,9 +140,9 @@ Still open from the README status table: image sharing on a phone, and everythin
   `PinPicker` under `src/ui/plan/`.
 - [ ] **Typed planner errors** (M / S). The core throws English strings that the UI shows as they are
   (`usePlan` → `error`). Use error codes with parameters so the UI can explain them, suggest a fix, and translate them.
-- [ ] **Persistence migrations and validation** (H / S). The store is at `version: 1` with a catch-all `merge`. Add
-  an explicit `migrate` per version and validate the loaded shape. This must happen before match history or
-  multi-team changes the schema, or existing users lose data.
+- [x] **Persistence migrations and validation** (H / S). `PERSIST_VERSION` with a step per version in
+  `MIGRATIONS`, a repair of the loaded squad and match on every load, and saves from newer versions kept
+  rather than thrown away. Builds up to 4 (no `migrate` yet) would still drop a save from a newer version.
 - [ ] **Store shape for the future** (M / M). Today there is one `squad` and one `match`. Plan for
   `teams[] → squad, matches[]` (with saved plan snapshots) before building history or multiple teams.
 - [ ] **IDs** (L / S). `newId` uses `Math.random().toString(36)` (8 chars). Switch to `expo-crypto`'s
@@ -189,7 +190,7 @@ Still open from the README status table: image sharing on a phone, and everythin
 ## Suggested order
 
 1. Lint, and time the planner on a real phone (the "equal" rotation first).
-2. Backup and restore, plus persistence migrations (protect user data before the schema grows).
+2. ~~Backup and restore, plus persistence migrations~~ (done).
 3. Live match mode, then mid-match re-planning (the biggest match-day value).
 4. Configurable match format (with the 11-a-side generalisation) and Dutch translation (widens the audience).
 5. Match history and season minutes, then multiple teams, sync and a store release.

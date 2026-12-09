@@ -1,4 +1,4 @@
-import { emptyMatch, type MatchState } from '../core';
+import { cleanMatch, cleanPlayers, emptyMatch, type MatchState, type Player } from '../core';
 
 /** This device's membership of a shared team. */
 export interface TeamLink {
@@ -50,11 +50,38 @@ function syncState(v: unknown): SyncState {
 }
 
 /**
- * Combines a save from storage with the initial state. Fields added in later versions (match settings,
- * `team`, `sync`) get their defaults, so older saves keep working. The persist `version` stays 1:
- * zustand drops a save with a different version unless there is a migrate function.
+ * The version of the saved state. Raise it when the shape changes in a way `mergePersisted` can't fill
+ * in by itself (a field renamed, moved or split), and add a step to `MIGRATIONS` that turns a save of the
+ * previous version into the new shape.
  */
-export function mergePersisted<T extends { match: MatchState; team: TeamLink | null; sync: SyncState }>(
+export const PERSIST_VERSION = 1;
+
+type Save = Record<string, unknown>;
+
+/**
+ * `MIGRATIONS[n]` turns a save of version n into version n + 1. Steps must be safe to run on a save that
+ * is already in the new shape: an older build that opens a newer save keeps it, but stores it under
+ * its own (older) version number, so the step runs again after the next update.
+ */
+export const MIGRATIONS: Record<number, (save: Save) => Save> = {};
+
+/**
+ * Brings a save of another version up to `PERSIST_VERSION`. A save from a newer version of the app (after
+ * going back to an older build) is kept as it is; `mergePersisted` drops what this version can't use,
+ * so the squad survives. Without this function zustand would throw any save of another version away.
+ */
+export function migratePersisted(saved: unknown, version: number): Save {
+  let save: Save = typeof saved === 'object' && saved !== null ? (saved as Save) : {};
+  for (let v = version; v < PERSIST_VERSION; v++) save = MIGRATIONS[v]?.(save) ?? save;
+  return save;
+}
+
+/**
+ * Combines a save from storage with the initial state, and repairs it: fields added in later versions
+ * (match settings, `team`, `sync`) get their defaults, and damaged players or fields are dropped or
+ * reset instead of crashing the app or being sent to the shared team.
+ */
+export function mergePersisted<T extends { squad: Player[]; match: MatchState; team: TeamLink | null; sync: SyncState }>(
   saved: unknown,
   current: T,
 ): T {
@@ -62,7 +89,8 @@ export function mergePersisted<T extends { match: MatchState; team: TeamLink | n
   return {
     ...current,
     ...persisted,
-    match: { ...emptyMatch, ...persisted.match },
+    squad: 'squad' in persisted ? cleanPlayers(persisted.squad) : current.squad,
+    match: 'match' in persisted ? cleanMatch(persisted.match) : current.match,
     team: teamLink(persisted.team),
     sync: syncState(persisted.sync),
   };

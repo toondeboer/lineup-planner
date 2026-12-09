@@ -14,3 +14,5 @@ export * from './format';
 export * from './demo';
 export * from './match';
 export * from './sharing';
+export * from './sanitize';
+export * from './backup';

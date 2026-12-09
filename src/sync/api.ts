@@ -1,4 +1,4 @@
-import type { InvitePreview, MatchState, Player, PollResult, TeamWithToken } from '../core';
+import type { InvitePreview, MatchState, PlayedMatch, Player, PollResult, TeamWithToken } from '../core';
 
 /**
  * Base URL of the shared-teams API. Expo inlines it at build time, so it must be read exactly as
@@ -42,6 +42,8 @@ export interface ApiClient {
   putPlayer(token: string, player: Player): Promise<{ version: number }>;
   deletePlayer(token: string, playerId: string): Promise<{ version: number }>;
   patchMatch(token: string, fields: Partial<MatchState>): Promise<{ version: number }>;
+  putPlayed(token: string, match: PlayedMatch): Promise<{ version: number }>;
+  deletePlayed(token: string, id: string): Promise<{ version: number }>;
   renameTeam(token: string, name: string): Promise<{ version: number }>;
   resetInvite(token: string): Promise<{ inviteCode: string; version: number }>;
   /** Removes a member; your own id to leave. The last member leaving deletes the team. */
@@ -94,6 +96,8 @@ export function createApiClient(baseUrl: string, fetchFn: Fetch = (url, init) =>
     putPlayer: (token, { id, ...player }) => request('PUT', `/players/${seg(id)}`, { token, body: player }),
     deletePlayer: (token, playerId) => request('DELETE', `/players/${seg(playerId)}`, { token }),
     patchMatch: (token, fields) => request('PATCH', '/match', { token, body: fields }),
+    putPlayed: (token, { id, ...match }) => request('PUT', `/played/${seg(id)}`, { token, body: match }),
+    deletePlayed: (token, id) => request('DELETE', `/played/${seg(id)}`, { token }),
     renameTeam: (token, name) => request('PATCH', '/team', { token, body: { name } }),
     resetInvite: (token) => request('POST', '/team/invite', { token }),
     removeMember: (token, memberId) => request('DELETE', `/members/${seg(memberId)}`, { token }),

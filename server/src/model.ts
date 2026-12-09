@@ -1,4 +1,5 @@
 import type { MatchState } from '../../src/core/match';
+import type { PlayedMatch } from '../../src/core/season';
 import type { Player } from '../../src/core/types';
 
 export interface TeamMeta {
@@ -32,6 +33,8 @@ export interface TeamData {
   members: Member[];
   players: Player[];
   match: MatchState;
+  /** Played matches, oldest first. */
+  played: PlayedMatch[];
 }
 
 /** The team no longer exists (deleted, or its last member left). */
@@ -60,8 +63,11 @@ export interface Repo {
   /** Deletes a player and sets the given match fields (the match without that player) in one write. */
   deletePlayer(teamId: string, playerId: string, matchFields: Partial<MatchState>): Promise<number>;
   patchMatch(teamId: string, fields: Partial<MatchState>): Promise<number>;
+  /** Adds or replaces a played match. */
+  putPlayed(teamId: string, match: PlayedMatch): Promise<number>;
+  deletePlayed(teamId: string, id: string): Promise<number>;
   rename(teamId: string, name: string): Promise<number>;
   resetInvite(teamId: string, oldCode: string, newCode: string): Promise<number>;
-  /** Deletes every item of the team: meta, invite, members, tokens, players and match. */
+  /** Deletes every item of the team: meta, invite, members, tokens, players, match and played matches. */
   deleteTeam(team: TeamData): Promise<void>;
 }

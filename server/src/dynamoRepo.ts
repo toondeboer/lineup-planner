@@ -9,6 +9,8 @@ import {
   type TransactWriteCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import { emptyMatch, type MatchState } from '../../src/core/match';
+import { sortPlayed } from '../../src/core/sanitize';
+import type { PlayedMatch } from '../../src/core/season';
 import type { Player } from '../../src/core/types';
 import { TeamGoneError, type Member, type Repo, type TeamData, type TeamMeta, type TokenRecord } from './model';
 
@@ -17,7 +19,7 @@ type Key = { pk: string; sk: string };
 
 /**
  * One table, partition key `pk` and sort key `sk` (see docs/plans/shared-teams.md):
- *   TEAM#<id> META | MEMBER#<id> | PLAYER#<id> | MATCH,  INVITE#<code> INVITE,  TOKEN#<hash> TOKEN
+ *   TEAM#<id> META | MEMBER#<id> | PLAYER#<id> | MATCH | PLAYED#<id>,  INVITE#<code> INVITE,  TOKEN#<hash> TOKEN
  * Every change is a transaction that also bumps the team's version, guarded by the version read just
  * before it (retried on a concurrent change), so versions are exact and never skipped.
  */
@@ -70,6 +72,7 @@ export class DynamoRepo implements Repo {
     const members: Member[] = [];
     const players: { player: Player; seq: number }[] = [];
     let match: MatchState = { ...emptyMatch };
+    const played: PlayedMatch[] = [];
     for (const item of items) {
       if (item.sk.startsWith('MEMBER#')) {
         members.push({
@@ -83,11 +86,13 @@ export class DynamoRepo implements Repo {
         players.push({ player: item.player, seq: item.seq ?? 0 });
       } else if (item.sk === 'MATCH') {
         match = { ...emptyMatch, ...item.state };
+      } else if (item.sk.startsWith('PLAYED#')) {
+        played.push(item.played);
       }
     }
     members.sort((a, b) => a.joinedAt.localeCompare(b.joinedAt) || a.id.localeCompare(b.id));
     players.sort((a, b) => a.seq - b.seq || a.player.id.localeCompare(b.player.id));
-    return { meta: toMeta(teamId, metaItem), members, players: players.map((p) => p.player), match };
+    return { meta: toMeta(teamId, metaItem), members, players: players.map((p) => p.player), match, played: sortPlayed(played) };
   }
 
   async addMember(teamId: string, member: Member) {
@@ -142,6 +147,14 @@ export class DynamoRepo implements Repo {
 
   async patchMatch(teamId: string, fields: Partial<MatchState>) {
     return this.change(teamId, [this.matchUpdate(teamId, fields)]);
+  }
+
+  async putPlayed(teamId: string, match: PlayedMatch) {
+    return this.change(teamId, [this.put({ pk: teamPk(teamId), sk: `PLAYED#${match.id}`, played: match })]);
+  }
+
+  async deletePlayed(teamId: string, id: string) {
+    return this.change(teamId, [this.del({ pk: teamPk(teamId), sk: `PLAYED#${id}` })]);
   }
 
   async rename(teamId: string, name: string) {

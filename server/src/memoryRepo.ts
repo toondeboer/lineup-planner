@@ -1,4 +1,6 @@
 import type { MatchState } from '../../src/core/match';
+import { sortPlayed } from '../../src/core/sanitize';
+import type { PlayedMatch } from '../../src/core/season';
 import type { Player } from '../../src/core/types';
 import { TeamGoneError, type Member, type Repo, type TeamData, type TeamMeta, type TokenRecord } from './model';
 
@@ -76,6 +78,18 @@ export class MemoryRepo implements Repo {
   async patchMatch(teamId: string, fields: Partial<MatchState>) {
     return this.change(teamId, (t) => {
       t.match = { ...t.match, ...structuredClone(fields) };
+    });
+  }
+
+  async putPlayed(teamId: string, match: PlayedMatch) {
+    return this.change(teamId, (t) => {
+      t.played = sortPlayed([...t.played.filter((m) => m.id !== match.id), structuredClone(match)]);
+    });
+  }
+
+  async deletePlayed(teamId: string, id: string) {
+    return this.change(teamId, (t) => {
+      t.played = t.played.filter((m) => m.id !== id);
     });
   }
 

@@ -293,6 +293,58 @@ describe('players and match', () => {
   });
 });
 
+describe('played matches', () => {
+  const played = (date: string, p1 = 90) => ({
+    date,
+    matchMinutes: 90,
+    players: { p1: { played: p1, bench: 90 - p1, benchStart: p1 < 90 }, p3: { played: 45, bench: 45, benchStart: true } },
+  });
+
+  it('stores played matches oldest first, replaces and deletes them, and bumps the version', async () => {
+    const t = await setup();
+    const a = await createTeam(t);
+    expect((await teamOf(t, a.token)).played).toEqual([]);
+    expect((await t.call('PUT', '/played/m2', { token: a.token, body: played('2026-09-13') })).body).toEqual({ version: 2 });
+    expect((await t.call('PUT', '/played/m1', { token: a.token, body: { ...played('2026-09-06'), extra: 1 } })).status).toBe(200);
+    expect((await t.call('PUT', '/played/m1', { token: a.token, body: played('2026-09-06', 60) })).status).toBe(200);
+    let team = await teamOf(t, a.token);
+    expect(team.played?.map((m) => m.id)).toEqual(['m1', 'm2']);
+    expect(team.played?.[0]).toEqual({ id: 'm1', ...played('2026-09-06', 60) });
+    expect((await t.call('DELETE', '/played/m1', { token: a.token })).body).toEqual({ version: 5 });
+    team = await teamOf(t, a.token);
+    expect(team.played?.map((m) => m.id)).toEqual(['m2']);
+  });
+
+  it('keeps the season start with the match', async () => {
+    const t = await setup();
+    const a = await createTeam(t);
+    expect((await t.call('PATCH', '/match', { token: a.token, body: { seasonStart: '2026-08-01' } })).status).toBe(200);
+    expect((await teamOf(t, a.token)).match.seasonStart).toBe('2026-08-01');
+    expect((await t.call('PATCH', '/match', { token: a.token, body: { seasonStart: '' } })).status).toBe(200);
+  });
+
+  it.each([
+    [{ ...played('2026-09-06'), date: '6 Sept' }],
+    [{ ...played('2026-09-06'), matchMinutes: 0 }],
+    [{ ...played('2026-09-06'), players: { p1: { played: 80, bench: 20 } } }],
+    [{ ...played('2026-09-06'), players: { p1: { played: -1, bench: 0 } } }],
+    [{ ...played('2026-09-06'), players: { 'a b': { played: 1, bench: 0 } } }],
+    [{ ...played('2026-09-06'), players: [] }],
+  ])('rejects %j', async (body) => {
+    const t = await setup();
+    const a = await createTeam(t);
+    expect(await t.call('PUT', '/played/m1', { token: a.token, body })).toEqual({ status: 400, body: { error: 'invalid_played' } });
+  });
+
+  it('goes when the team is deleted', async () => {
+    const t = await setup();
+    const a = await createTeam(t);
+    await t.call('PUT', '/played/m1', { token: a.token, body: played('2026-09-06') });
+    await t.call('DELETE', '/team', { token: a.token, body: { confirmName: 'JO17-1' } });
+    expect(await t.repo.team(a.team.id)).toBeUndefined();
+  });
+});
+
 describe('leaving and deleting', () => {
   it('a removed member loses access right away', async () => {
     const t = await setup();

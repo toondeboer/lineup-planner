@@ -1,5 +1,5 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { MatchState, Player } from '../core';
+import type { MatchState, PlayedMatch, Player } from '../core';
 import { emptySync, type SyncState, type TeamLink } from '../state/persisted';
 import { ApiError, type ApiClient } from './api';
 import { applyRemote, diffState, hasChanges, markDirty } from './diff';
@@ -8,6 +8,7 @@ import { applyRemote, diffState, hasChanges, markDirty } from './diff';
 export interface SyncedState {
   squad: Player[];
   match: MatchState;
+  played: PlayedMatch[];
   team: TeamLink | null;
   sync: SyncState;
 }
@@ -58,7 +59,7 @@ export function createSyncEngine(
     if (next.team?.id !== prev.team?.id) status.setState(next.team ? { state: 'synced', lostAccess: false } : { state: 'off' });
     // only edits within the same team; joining, leaving and loading from storage are not edits
     if (applyingRemote || !next.team || !prev.team || next.team.id !== prev.team.id) return;
-    if (next.squad === prev.squad && next.match === prev.match) return;
+    if (next.squad === prev.squad && next.match === prev.match && next.played === prev.played) return;
     const changes = diffState(prev, next);
     if (!hasChanges(changes)) return;
     store.setState({ sync: markDirty(next.sync, changes) });
@@ -158,6 +159,30 @@ export function createSyncEngine(
         },
       );
     }
+    for (const id of store.getState().sync.deletedPlayedIds) {
+      if (!current(team)) return;
+      await attempt(
+        () => api.deletePlayed(team.token, id),
+        () => clearSync((s) => ({ ...s, deletedPlayedIds: without(s.deletedPlayedIds, id) })),
+      );
+    }
+    for (const id of store.getState().sync.dirtyPlayedIds) {
+      if (!current(team)) return;
+      const played = store.getState().played.find((m) => m.id === id);
+      if (!played) {
+        clearSync((s) => ({ ...s, dirtyPlayedIds: without(s.dirtyPlayedIds, id) }));
+        continue;
+      }
+      const sent = json(played);
+      await attempt(
+        () => api.putPlayed(team.token, played),
+        () => {
+          if (json(store.getState().played.find((m) => m.id === id)) === sent) {
+            clearSync((s) => ({ ...s, dirtyPlayedIds: without(s.dirtyPlayedIds, id) }));
+          }
+        },
+      );
+    }
     if (current(team)) status.setState({ state: isDirty(store.getState().sync) ? 'saving' : 'synced' });
   }
 
@@ -205,4 +230,5 @@ export function createSyncStatus() {
   return createStore<SyncStatus>(() => ({ state: 'off', lostAccess: false }));
 }
 
-const isDirty = (s: SyncState) => s.dirtyPlayerIds.length + s.deletedPlayerIds.length + s.dirtyMatchKeys.length > 0;
+const isDirty = (s: SyncState) =>
+  s.dirtyPlayerIds.length + s.deletedPlayerIds.length + s.dirtyMatchKeys.length + s.dirtyPlayedIds.length + s.deletedPlayedIds.length > 0;

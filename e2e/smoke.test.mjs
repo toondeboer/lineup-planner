@@ -241,3 +241,39 @@ test('a damaged save still opens with the usable players', async () => {
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('after the match: save the minutes, see the season, and record what went differently', async () => {
+  const fourteen = { ...saved, state: { ...saved.state, squad: squad.slice(0, 14), match: { ...saved.state.match, availableIds: squad.slice(0, 14).map((p) => p.id) } } };
+  const { page, errors } = await open('/plan', fourteen);
+  await page.waitForSelector('[aria-label="Slot GK"]');
+  await page.getByRole('button', { name: 'Confirm the minutes' }).click();
+  await page.getByText('How did the match go?').waitFor();
+  await page.getByRole('button', { name: 'As planned: save the minutes' }).click();
+
+  await page.getByRole('button', { name: 'Season minutes' }).click();
+  await page.getByText('Saved matches').waitFor();
+  // 990 minutes over 14 players: 70.7 each. The keeper and the whole-match player played 90 (−19),
+  // the other twelve 67 or 68 (segments of 22 and 23 minutes): +3 or +4
+  assert.equal(await page.getByText('-19 min', { exact: true }).count(), 2);
+  assert.equal(await page.getByText(/^\+[34] min$/).count(), 12);
+
+  // the same day again, now with an injury: it replaces the saved match
+  await page.goto(`${base}/played`);
+  await page.getByText('This replaces the match already saved for this day.').waitFor();
+  await page.getByRole('button', { name: 'Something went differently' }).click();
+  await page.getByRole('button', { name: 'Someone left the pitch early' }).click();
+  await page.getByRole('button', { name: 'Gerrit', exact: true }).click();
+  await page.getByPlaceholder('At minute').fill('30');
+  await page.getByRole('button', { name: 'Nobody', exact: true }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByText("Gerrit left at 30', nobody came on").waitFor();
+  await page.getByText('plan 90').waitFor();
+  await page.getByRole('button', { name: 'Save the minutes' }).click();
+
+  await page.goto(`${base}/season`);
+  await page.getByText('Saved matches').waitFor();
+  assert.equal(await page.getByText(/^1 match · /).count(), 14);
+  assert.ok(await page.getByText('1 match · 30 min played · 0 min bench · 0× bench at kick-off').count());
+  assert.deepEqual(errors, []);
+  await page.close();
+});

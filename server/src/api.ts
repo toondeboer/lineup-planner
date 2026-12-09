@@ -69,6 +69,8 @@ const routes: [method: string, path: RegExp, needsToken: boolean, handler: Handl
   ['PUT', /^\/players\/([^/]+)$/, MEMBERS, putPlayer],
   ['DELETE', /^\/players\/([^/]+)$/, MEMBERS, deletePlayer],
   ['PATCH', /^\/match$/, MEMBERS, patchMatch],
+  ['PUT', /^\/played\/([^/]+)$/, MEMBERS, putPlayed],
+  ['DELETE', /^\/played\/([^/]+)$/, MEMBERS, deletePlayed],
   ['DELETE', /^\/members\/([^/]+)$/, MEMBERS, removeMember],
 ];
 
@@ -164,6 +166,7 @@ function view(team: TeamData, you: string): TeamView {
     members: team.members.map(({ id, displayName, joinedAt, lastSeenAt }) => ({ id, displayName, joinedAt, lastSeenAt })),
     players: team.players,
     match: team.match,
+    played: team.played,
   };
 }
 
@@ -188,6 +191,8 @@ async function createTeam({ body, deps }: Ctx) {
     members: [member],
     players,
     match,
+    // played matches follow one by one, like edits (they could be too many for one request)
+    played: [],
   };
   await deps.repo.createTeam(team);
   return ok({ team: view(team, member.id), token }, 201);
@@ -264,6 +269,15 @@ async function deletePlayer({ deps, caller, params: [playerId] }: Ctx) {
 async function patchMatch({ body, deps, caller }: Ctx) {
   const fields = v.matchFields(body());
   return ok({ version: await deps.repo.patchMatch(caller.teamId, fields) });
+}
+
+async function putPlayed({ body, deps, caller, params: [matchId] }: Ctx) {
+  const played = v.playedMatch({ ...body(), id: v.id(matchId) });
+  return ok({ version: await deps.repo.putPlayed(caller.teamId, played) });
+}
+
+async function deletePlayed({ deps, caller, params: [matchId] }: Ctx) {
+  return ok({ version: await deps.repo.deletePlayed(caller.teamId, v.id(matchId)) });
 }
 
 async function removeMember({ deps, caller, params: [memberId] }: Ctx) {

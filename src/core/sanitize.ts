@@ -1,5 +1,6 @@
 import { FORMATIONS } from './formations';
 import { emptyMatch, type MatchState } from './match';
+import type { PlayedMatch, PlayedMinutes } from './season';
 import { ROLES, type Player, type Rating, type Role } from './types';
 
 /*
@@ -83,5 +84,41 @@ export function cleanMatch(v: unknown): MatchState {
     rotation: m.rotation === 'lines' ? 'lines' : 'equal',
     tempRatings,
     fullTimeIds: cleanIds(m.fullTimeIds),
+    seasonStart: typeof m.seasonStart === 'string' && DATE.test(m.seasonStart) ? m.seasonStart : '',
   };
 }
+
+/** A day, YYYY-MM-DD. */
+export const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+const minutes = (v: unknown, max: number) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max;
+
+/** A played match, or null when it can't be used. Players with impossible minutes are left out. */
+export function cleanPlayedMatch(v: unknown): PlayedMatch | null {
+  if (!isObject(v) || typeof v.id !== 'string' || v.id === '' || typeof v.date !== 'string' || !DATE.test(v.date)) return null;
+  const matchMinutes = v.matchMinutes;
+  if (typeof matchMinutes !== 'number' || !Number.isInteger(matchMinutes) || matchMinutes < 1 || matchMinutes > 200) return null;
+  const players: Record<string, PlayedMinutes> = {};
+  if (isObject(v.players)) {
+    for (const [id, m] of Object.entries(v.players)) {
+      if (!isObject(m) || !minutes(m.played, matchMinutes) || !minutes(m.bench, matchMinutes)) continue;
+      if ((m.played as number) + (m.bench as number) > matchMinutes) continue;
+      players[id] = { played: m.played as number, bench: m.bench as number, benchStart: m.benchStart === true };
+    }
+  }
+  return { id: v.id, date: v.date, matchMinutes, players };
+}
+
+/** The usable played matches, each id once, oldest first. */
+export function cleanPlayed(v: unknown): PlayedMatch[] {
+  if (!Array.isArray(v)) return [];
+  const byId = new Map<string, PlayedMatch>();
+  for (const item of v) {
+    const match = cleanPlayedMatch(item);
+    if (match && !byId.has(match.id)) byId.set(match.id, match);
+  }
+  return sortPlayed([...byId.values()]);
+}
+
+export const sortPlayed = (played: PlayedMatch[]) =>
+  [...played].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

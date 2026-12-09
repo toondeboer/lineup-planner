@@ -74,6 +74,29 @@ pitch for the whole match. The Plan tab lists who can play the whole match in an
 plan; the coach can pick one of them, or anyone else (`match.fullTimeIds`), and the planner makes
 the best plan around that choice.
 
+## After the match and season minutes
+
+After a match, **Plan → Confirm the minutes** records who played how long (`src/app/played.tsx`): one tap when
+it went to plan, or a few prompts for what went differently (a substitution at another minute or not at all,
+someone who left injured or was sent off and who came on, someone who didn't play). The changes are applied per
+minute (`playedMinutes` in `src/core/season.ts`), and every player can be corrected by 5 minutes at a time.
+Saving clears what was only for that match (forced starters, the whole-match choice, temporary ratings).
+
+**Minutes owed.** In each match, a player's fair share is their available minutes (pitch + bench, not after
+leaving injured) × the team's minutes on the pitch ÷ everyone's available minutes. With 14 players there all
+match that is 11 × 90 / 14 ≈ 70.7. Owed = fair share − minutes played, summed over the season (from
+`match.seasonStart`); the team's balances always add up to 0. **Season → Start a new season** moves the start
+to today; earlier matches are kept but stop counting.
+
+**In the planner** (`season` in `LineupInput`) the season only breaks ties: among the plans with the best fit, it
+picks the assignment that gives the most minutes to whoever is owed most, then the one that puts those who
+started on the bench least often on the bench at kick-off. Each rule is an assignment solve restricted to the
+pairs that keep the previous rules optimal (tight pairs under the dual values), so it is exact and never makes
+the plan worse.
+
+In a shared team, played matches sync like players (`PUT`/`DELETE /played/<id>`, one `PLAYED#<id>` item each)
+and the season start with the match.
+
 ## Sharing
 
 The Plan tab has a **Share lineup** button. The share screen renders the starting XI as a PNG

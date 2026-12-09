@@ -1,4 +1,5 @@
 import type { MatchState } from './match';
+import type { PlayedMatch } from './season';
 import type { Player } from './types';
 
 /** The shared-teams API contract, used by the app (src/sync) and the server (server/src). */
@@ -23,6 +24,8 @@ export interface TeamView {
   members: MemberView[];
   players: Player[];
   match: MatchState;
+  /** Played matches, oldest first. Missing from servers older than season fairness. */
+  played?: PlayedMatch[];
 }
 
 /** Answer to creating or joining a team: the team and this device's member token. */

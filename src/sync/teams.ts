@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import type { MemberView } from '../core';
 import { getStrings } from '../i18n';
+import { emptySync } from '../state/persisted';
 import { useStore } from '../state/store';
 import { api, ApiError, inviteUrl } from './api';
 import { toLink } from './helpers';
@@ -9,15 +10,19 @@ import { toLink } from './helpers';
 
 /** Shares this device's squad and match as a new team. */
 export async function createTeam(name: string, displayName: string) {
-  const { squad, match, connectTeam } = useStore.getState();
+  const { squad, match, played, connectTeam } = useStore.getState();
   const result = await api.createTeam({ name, displayName, squad, match });
-  connectTeam(toLink(result), result.team.players, result.team.match);
+  // the played matches go up one by one afterwards, as unsaved changes
+  connectTeam(toLink(result), result.team.players, result.team.match, played, {
+    ...emptySync,
+    dirtyPlayedIds: played.map((m) => m.id),
+  });
 }
 
 /** Joins a team; its squad and match replace the ones on this device. */
 export async function joinTeam(code: string, displayName: string) {
   const result = await api.joinTeam(code, displayName);
-  useStore.getState().connectTeam(toLink(result), result.team.players, result.team.match);
+  useStore.getState().connectTeam(toLink(result), result.team.players, result.team.match, result.team.played ?? []);
 }
 
 /** The team's members, newest data from the server. */

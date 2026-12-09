@@ -218,12 +218,24 @@ export function Notice({
   );
 }
 
-export function Chip({ label, selected, onPress }: { label: string; selected?: boolean; onPress?: () => void }) {
+export function Chip({
+  label,
+  selected,
+  onPress,
+  accessibilityLabel,
+}: {
+  label: string;
+  selected?: boolean;
+  onPress?: () => void;
+  /** For a chip whose label is a symbol (−, +, ‹): what a screen reader says instead. */
+  accessibilityLabel?: string;
+}) {
   const t = useTheme();
   const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected: !!selected }}
       onPress={onPress}
       style={({ pressed }) => [

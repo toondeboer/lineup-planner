@@ -1,9 +1,10 @@
-import type { MatchState, Player, TeamView } from '../core';
+import { sortPlayed, type MatchState, type PlayedMatch, type Player, type TeamView } from '../core';
 import type { SyncState } from '../state/persisted';
 
 interface Local {
   squad: Player[];
   match: MatchState;
+  played: PlayedMatch[];
 }
 
 /** What changed between two local states, to be saved to the shared team. */
@@ -11,6 +12,8 @@ export interface Changes {
   upsertPlayerIds: string[];
   deletedPlayerIds: string[];
   matchKeys: (keyof MatchState)[];
+  upsertPlayedIds: string[];
+  deletedPlayedIds: string[];
 }
 
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -24,11 +27,15 @@ export function diffState(prev: Local, next: Local): Changes {
     prev.match === next.match
       ? []
       : (Object.keys(next.match) as (keyof MatchState)[]).filter((k) => !same(prev.match[k], next.match[k]));
-  return { upsertPlayerIds, deletedPlayerIds, matchKeys };
+  const playedBefore = new Map(prev.played.map((m) => [m.id, m]));
+  const playedAfter = new Set(next.played.map((m) => m.id));
+  const upsertPlayedIds = prev.played === next.played ? [] : next.played.filter((m) => !same(playedBefore.get(m.id), m)).map((m) => m.id);
+  const deletedPlayedIds = prev.played === next.played ? [] : prev.played.filter((m) => !playedAfter.has(m.id)).map((m) => m.id);
+  return { upsertPlayerIds, deletedPlayerIds, matchKeys, upsertPlayedIds, deletedPlayedIds };
 }
 
 export const hasChanges = (c: Changes) =>
-  c.upsertPlayerIds.length + c.deletedPlayerIds.length + c.matchKeys.length > 0;
+  c.upsertPlayerIds.length + c.deletedPlayerIds.length + c.matchKeys.length + c.upsertPlayedIds.length + c.deletedPlayedIds.length > 0;
 
 const union = <T>(a: T[], b: T[]) => [...new Set([...a, ...b])];
 
@@ -38,6 +45,8 @@ export function markDirty(sync: SyncState, c: Changes): SyncState {
     dirtyPlayerIds: union(sync.dirtyPlayerIds, c.upsertPlayerIds).filter((id) => !c.deletedPlayerIds.includes(id)),
     deletedPlayerIds: union(sync.deletedPlayerIds, c.deletedPlayerIds).filter((id) => !c.upsertPlayerIds.includes(id)),
     dirtyMatchKeys: union(sync.dirtyMatchKeys, c.matchKeys),
+    dirtyPlayedIds: union(sync.dirtyPlayedIds, c.upsertPlayedIds).filter((id) => !c.deletedPlayedIds.includes(id)),
+    deletedPlayedIds: union(sync.deletedPlayedIds, c.deletedPlayedIds).filter((id) => !c.upsertPlayedIds.includes(id)),
   };
 }
 
@@ -58,5 +67,17 @@ export function applyRemote(local: Local & { sync: SyncState }, remote: TeamView
   }
   const match = { ...remote.match };
   for (const key of dirtyMatchKeys) (match as Record<string, unknown>)[key] = local.match[key];
-  return { squad, match };
+  // a server from before season fairness sends no played matches: keep ours
+  if (!remote.played) return { squad, match, played: local.played };
+  const { dirtyPlayedIds, deletedPlayedIds } = local.sync;
+  const localPlayed = new Map(local.played.map((m) => [m.id, m]));
+  const played = remote.played
+    .filter((m) => !deletedPlayedIds.includes(m.id))
+    .map((m) => (dirtyPlayedIds.includes(m.id) ? (localPlayed.get(m.id) ?? m) : m));
+  const remotePlayed = new Set(remote.played.map((m) => m.id));
+  for (const id of dirtyPlayedIds) {
+    const m = localPlayed.get(id);
+    if (m && !remotePlayed.has(id)) played.push(m);
+  }
+  return { squad, match, played: sortPlayed(played) };
 }

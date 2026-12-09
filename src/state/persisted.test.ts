@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyMatch } from '../core';
 import { emptySync, mergePersisted, migratePersisted, MIGRATIONS, PERSIST_VERSION, type TeamLink } from './persisted';
 
-const initial = { squad: [], match: emptyMatch, team: null as TeamLink | null, sync: emptySync };
+const initial = { squad: [], match: emptyMatch, played: [], team: null as TeamLink | null, sync: emptySync };
 const link: TeamLink = { id: 't1', name: 'JO17-1', inviteCode: 'c'.repeat(32), token: 'secret', memberId: 'm1', version: 4 };
 
 describe('mergePersisted', () => {
@@ -22,7 +22,7 @@ describe('mergePersisted', () => {
   });
 
   it('keeps a team membership and unsaved changes', () => {
-    const sync = { dirtyPlayerIds: ['p1'], deletedPlayerIds: ['p2'], dirtyMatchKeys: ['formationId' as const] };
+    const sync = { ...emptySync, dirtyPlayerIds: ['p1'], deletedPlayerIds: ['p2'], dirtyMatchKeys: ['formationId' as const] };
     const state = mergePersisted({ squad: [], match: emptyMatch, team: link, sync }, initial);
     expect(state.team).toEqual(link);
     expect(state.sync).toEqual(sync);
@@ -34,7 +34,7 @@ describe('mergePersisted', () => {
       initial,
     );
     expect(state.team).toBeNull();
-    expect(state.sync).toEqual({ dirtyPlayerIds: [], deletedPlayerIds: [], dirtyMatchKeys: ['formationId'] });
+    expect(state.sync).toEqual({ ...emptySync, dirtyMatchKeys: ['formationId'] });
   });
 
   it('repairs a damaged squad and match instead of crashing', () => {

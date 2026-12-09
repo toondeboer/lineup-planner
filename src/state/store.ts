@@ -1,7 +1,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { demoSquad, emptyMatch, restoreSquad, withTempRatings, withoutPlayer, type MatchState, type Player, type Rating, type Role } from '../core';
+import {
+  demoSquad,
+  emptyMatch,
+  restoreSquad,
+  sortPlayed,
+  withTempRatings,
+  withoutPlayer,
+  type MatchState,
+  type PlayedMatch,
+  type Player,
+  type Rating,
+  type Role,
+} from '../core';
 import { emptySync, mergePersisted, migratePersisted, PERSIST_VERSION, type SyncState, type TeamLink } from './persisted';
 
 export type { MatchState, SyncState, TeamLink };
@@ -9,6 +21,8 @@ export type { MatchState, SyncState, TeamLink };
 interface Store {
   squad: Player[];
   match: MatchState;
+  /** Matches as they were played, oldest first: the season's minutes. */
+  played: PlayedMatch[];
   /** The shared team this device is a member of; null when the squad is only on this device. */
   team: TeamLink | null;
   /** Local changes to the shared team that are not saved to it yet. */
@@ -42,6 +56,14 @@ interface Store {
    * players are available for the match. Returns how many were added and updated.
    */
   restoreBackup: (players: Player[]) => { added: number; updated: number };
+  /**
+   * Saves how a match went, and clears what was only for that match (forced starters, the whole-match
+   * choice, temporary ratings, another plan). Availability, formation and keepers stay for next week.
+   */
+  savePlayed: (match: PlayedMatch) => void;
+  deletePlayed: (id: string) => void;
+  /** Matches before `date` (YYYY-MM-DD) stop counting for season fairness. '' counts every match. */
+  setSeasonStart: (date: string) => void;
   setFormation: (id: string) => void;
   toggleGoalkeeper: (id: string) => void;
   pin: (slotId: string, playerId: string | undefined) => void;
@@ -49,7 +71,7 @@ interface Store {
   recalculate: () => void;
   setStrictSwaps: (strict: boolean) => void;
   /** After creating or joining a team: use the team's squad and match from now on. */
-  connectTeam: (team: TeamLink, squad: Player[], match: MatchState) => void;
+  connectTeam: (team: TeamLink, squad: Player[], match: MatchState, played: PlayedMatch[], sync?: SyncState) => void;
   /** Stop sharing on this device. The squad and match stay here as a local copy. */
   disconnectTeam: () => void;
   /** Changes to the membership itself, e.g. a new invite code. */
@@ -63,6 +85,7 @@ export const useStore = create<Store>()(
     (set, get) => ({
       squad: [],
       match: emptyMatch,
+      played: [],
       team: null,
       sync: emptySync,
       upsertPlayer: (player) =>
@@ -152,6 +175,13 @@ export const useStore = create<Store>()(
         }
         return { added: added.length, updated: updated.length };
       },
+      savePlayed: (record) =>
+        set((s) => ({
+          played: sortPlayed([...s.played.filter((m) => m.id !== record.id), record]),
+          match: { ...s.match, pinned: {}, seed: 0, fullTimeIds: [], tempRatings: {} },
+        })),
+      deletePlayed: (id) => set((s) => ({ played: s.played.filter((m) => m.id !== id) })),
+      setSeasonStart: (seasonStart) => set((s) => ({ match: { ...s.match, seasonStart } })),
       setFormation: (formationId) => set((s) => ({ match: { ...s.match, formationId, pinned: {} } })),
       toggleGoalkeeper: (id) =>
         set((s) => {
@@ -174,7 +204,8 @@ export const useStore = create<Store>()(
       clearPins: () => set((s) => ({ match: { ...s.match, pinned: {}, seed: 0 } })),
       recalculate: () => set((s) => ({ match: { ...s.match, seed: (s.match.seed ?? 0) + 1 } })),
       setStrictSwaps: (strictSwaps) => set((s) => ({ match: { ...s.match, strictSwaps, seed: 0 } })),
-      connectTeam: (team, squad, match) => set({ team, squad, match: { ...emptyMatch, ...match }, sync: emptySync }),
+      connectTeam: (team, squad, match, played, sync = emptySync) =>
+        set({ team, squad, match: { ...emptyMatch, ...match }, played: sortPlayed(played), sync }),
       disconnectTeam: () => set({ team: null, sync: emptySync }),
       updateTeam: (fields) => set((s) => (s.team ? { team: { ...s.team, ...fields } } : {})),
     }),

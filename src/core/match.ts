@@ -27,6 +27,11 @@ export interface MatchState {
    * means the planner chooses. Older saves and teams may lack it.
    */
   fullTimeIds: string[];
+  /**
+   * The first day of the season (YYYY-MM-DD): played matches before it don't count for season fairness.
+   * Empty: every played match counts. Older saves and teams may lack it.
+   */
+  seasonStart: string;
 }
 
 export const emptyMatch: MatchState = {
@@ -40,6 +45,7 @@ export const emptyMatch: MatchState = {
   rotation: 'equal',
   tempRatings: {},
   fullTimeIds: [],
+  seasonStart: '',
 };
 
 /** Removes a player from the match (availability, guests, keeper choice, pins and temporary ratings). */

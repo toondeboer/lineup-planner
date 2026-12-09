@@ -12,6 +12,7 @@ import {
   type SubstitutionMoment,
 } from '../../core';
 import { makeStyles, useTheme } from '../../design';
+import { useSeasonTotals } from '../../state/season';
 import { useStore } from '../../state/store';
 import { usePlan } from '../../state/usePlan';
 import { Button, Card, Chip, GroupBadge, Grow, Heading, Muted, Row, Screen, Text, Title } from '../../ui/components';
@@ -126,6 +127,7 @@ function WholeMatch({ plan, players }: { plan: Plan; players: Player[] }) {
   const toggle = useStore((st) => st.toggleFullTime);
   const clear = useStore((st) => st.clearFullTime);
   const [everyone, setEveryone] = useState(false);
+  const season = useSeasonTotals();
 
   const full = plan.groups.filter((g) => g.memberIds.length === 1).map((g) => g.memberIds[0]);
   if (full.length === 0) return null;
@@ -146,6 +148,11 @@ function WholeMatch({ plan, players }: { plan: Plan; players: Player[] }) {
     <Card>
       <Heading>{t.heading}</Heading>
       <Text>{t.plays(s.common.list(full.map(nameOf)), full.length)}</Text>
+      {automatic &&
+        full.map((id) => {
+          const owed = Math.round(season[id]?.owed ?? 0);
+          return owed > 0 ? <Text key={id}>{s.plan.seasonChoice(nameOf(id), owed)}</Text> : null;
+        })}
       <Muted>{automatic ? t.pick(full.length) : t.chosen}</Muted>
       {good.length > 0 && (
         <>
@@ -354,6 +361,12 @@ export default function PlanScreen() {
         <Muted>{t.onlyBest}</Muted>
       )}
       <Button label={t.shareLineup} onPress={() => router.push('/share')} />
+      <Card>
+        <Heading>{t.afterHeading}</Heading>
+        <Muted>{t.afterHint}</Muted>
+        <Button label={t.confirmMinutes} kind="secondary" onPress={() => router.push('/played')} />
+        <Button label={t.seasonLink} kind="secondary" onPress={() => router.push('/season')} />
+      </Card>
       {hasPins && (
         <Button
           label={t.resetLineup}

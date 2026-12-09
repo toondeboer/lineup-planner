@@ -112,6 +112,8 @@ export function cleanPlayedMatch(v: unknown): PlayedMatch | null {
     }
   }
   const match: PlayedMatch = { id: v.id, date: v.date, matchMinutes, players };
+  if (typeof v.changedBy === 'string') match.changedBy = v.changedBy;
+  if (typeof v.changedAt === 'string') match.changedAt = v.changedAt;
   const goalCount = (x: unknown) => typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= MAX_GOALS;
   if (isObject(v.score) && goalCount(v.score.for) && goalCount(v.score.against)) {
     match.score = { for: v.score.for as number, against: v.score.against as number };

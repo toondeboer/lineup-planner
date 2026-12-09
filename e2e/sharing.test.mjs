@@ -140,14 +140,19 @@ test(SHARE_TEST, { timeout: 120_000 }, withReport(SHARE_TEST, async () => {
   await b.page.getByText(/up to date/).waitFor({ timeout: 25_000 });
   await btn(a.page, 'Edit Sam B').waitFor({ timeout: 25_000 });
 
-  // B leaves and keeps a copy of the squad; A's coaches list shows only A
+  // A shared the team, so A is its admin; B can't delete it
   await btn(b.page, 'Team & invite link').click();
+  await b.page.getByText('Coach A · Admin').waitFor();
+  await b.page.getByText('Only an admin can delete the team.').waitFor();
+  assert.equal(await b.page.getByRole('button', { name: 'Make admin' }).count(), 0);
+
+  // B leaves and keeps a copy of the squad; A's coaches list shows only A
   await btn(b.page, 'Leave team').click();
   await btn(b.page, 'Tap again to leave (the squad stays on this device)').click();
   await btn(b.page, 'Share with your coaches').waitFor();
   assert.equal(await b.page.getByRole('button', { name: /^Edit / }).count(), 15);
   await btn(a.page, 'Team & invite link').click();
-  await a.page.getByText('Coach A (you)').waitFor();
+  await a.page.getByText('Coach A (you) · Admin').waitFor();
   assert.equal(await a.page.getByText('Coach B').count(), 0);
 
   assert.deepEqual([...a.errors, ...b.errors], []);

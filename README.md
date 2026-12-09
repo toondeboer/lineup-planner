@@ -203,6 +203,16 @@ screen explains what is stored. Design and decisions: [docs/plans/shared-teams.m
 - `src/sync/`: the app side: API client, the sync engine (`engine.ts`, pure and tested in Node) and its hook.
 - Builds without `EXPO_PUBLIC_API_URL` are local-only and hide sharing.
 
+**Admins and history.** The coach who shares the team is its admin (a team from before admins has its
+longest-standing coach as admin, see `adminIds` in `src/core/sharing.ts`). Only admins may delete a saved
+match, change the season start, remove another coach, make someone admin (never the last one) or delete the
+team; the server enforces it (`403 admin_only`) and the app hides those actions for others. Every coach can save
+and edit matches and leave. When no admin has used the app for 30 days, any coach can become admin (a lost
+phone). Each save of a played match records who and when, and keeps the version it replaces (the last 20);
+deleted matches stay restorable for 60 days. That history lives in its own partition (`HISTORY#<team id>`), so
+polling the team never reads it; the app loads it on demand (edit a match → earlier versions; Stats → recently
+deleted). Restoring is saving that version again.
+
 ### Deploy
 
 Needs the AWS CLI and the SAM CLI, signed in as an IAM Identity Center or IAM user (not the root user).

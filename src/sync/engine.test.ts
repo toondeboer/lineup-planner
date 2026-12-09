@@ -81,13 +81,22 @@ describe('sync engine', () => {
     await a.settle();
     expect(a.get().sync).toEqual(emptySync);
     await b.engine.syncNow();
-    expect(b.get().played).toEqual([played]);
+    // the server notes who saved it
+    expect(b.get().played).toMatchObject([{ ...played, changedBy: 'A' }]);
     expect(b.get().match.seasonStart).toBe('2026-08-01');
 
+    // only admins delete history: B's delete is refused, and the match comes back
     b.edit(() => ({ played: [] }));
     await b.settle();
-    await a.engine.syncNow();
-    expect(a.get().played).toEqual([]);
+    await b.engine.syncNow();
+    expect(b.get().played.map((m) => m.id)).toEqual(['m1']);
+    expect(b.get().sync).toEqual(emptySync);
+
+    // A created the team, so A is admin
+    a.edit(() => ({ played: [] }));
+    await a.settle();
+    await b.engine.syncNow();
+    expect(b.get().played).toEqual([]);
   });
 
   it('refuses impossible minutes from a phone', async () => {

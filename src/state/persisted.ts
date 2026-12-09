@@ -11,6 +11,8 @@ export interface TeamLink {
   memberId: string;
   /** The team version the local squad and match are based on. */
   version: number;
+  /** This device's coach is an admin (unknown for memberships saved before admins existed). */
+  admin?: boolean;
 }
 
 /** Local changes not yet saved to the shared team. They survive restarts, so offline edits aren't lost. */
@@ -39,6 +41,7 @@ function teamLink(v: unknown): TeamLink | null {
     token: t.token as string,
     memberId: t.memberId as string,
     version: typeof t.version === 'number' ? t.version : 0,
+    ...(typeof t.admin === 'boolean' ? { admin: t.admin } : {}),
   };
 }
 

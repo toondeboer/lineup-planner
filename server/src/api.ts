@@ -1,5 +1,6 @@
 import { withoutPlayer, type MatchState } from '../../src/core/match';
-import type { TeamView } from '../../src/core/sharing';
+import type { PlayedMatch } from '../../src/core/season';
+import { adminIds, canClaimAdmin, type TeamView } from '../../src/core/sharing';
 import { bearerToken, hashToken, isInviteCode, newId, newInviteCode, newToken } from './auth';
 import { TeamGoneError, type Member, type Repo, type TeamData } from './model';
 import * as v from './validate';
@@ -71,6 +72,10 @@ const routes: [method: string, path: RegExp, needsToken: boolean, handler: Handl
   ['PATCH', /^\/match$/, MEMBERS, patchMatch],
   ['PUT', /^\/played\/([^/]+)$/, MEMBERS, putPlayed],
   ['DELETE', /^\/played\/([^/]+)$/, MEMBERS, deletePlayed],
+  ['GET', /^\/played\/([^/]+)\/versions$/, MEMBERS, playedVersions],
+  ['GET', /^\/deleted-played$/, MEMBERS, deletedPlayed],
+  ['POST', /^\/members\/me\/admin$/, MEMBERS, claimAdmin],
+  ['PATCH', /^\/members\/([^/]+)$/, MEMBERS, setAdmin],
   ['DELETE', /^\/members\/([^/]+)$/, MEMBERS, removeMember],
 ];
 
@@ -156,14 +161,26 @@ async function loadTeam(repo: Repo, teamId: string): Promise<TeamData> {
   return team;
 }
 
+/** Admin-only actions: deleting history, starting a season, removing coaches, deleting the team. */
+function requireAdmin(team: TeamData, caller: Caller) {
+  if (!adminIds(team.members).has(caller.memberId)) throw new HttpError(403, 'admin_only');
+}
+
 function view(team: TeamData, you: string): TeamView {
+  const admins = adminIds(team.members);
   return {
     id: team.meta.id,
     name: team.meta.name,
     inviteCode: team.meta.inviteCode,
     version: team.meta.version,
     you,
-    members: team.members.map(({ id, displayName, joinedAt, lastSeenAt }) => ({ id, displayName, joinedAt, lastSeenAt })),
+    members: team.members.map(({ id, displayName, joinedAt, lastSeenAt }) => ({
+      id,
+      displayName,
+      joinedAt,
+      lastSeenAt,
+      admin: admins.has(id),
+    })),
     players: team.players,
     match: team.match,
     played: team.played,
@@ -186,6 +203,8 @@ async function createTeam({ body, deps }: Ctx) {
   const match = v.match(b.match);
   const at = deps.now().toISOString();
   const { member, token } = newMember(displayName, at);
+  // whoever shares the team first is its admin
+  member.admin = true;
   const team: TeamData = {
     meta: { id: newId(), name, inviteCode: newInviteCode(), version: 1, createdAt: at },
     members: [member],
@@ -232,6 +251,7 @@ async function renameTeam({ body, deps, caller }: Ctx) {
 async function deleteTeam({ body, deps, caller }: Ctx) {
   const confirmName = v.text(body().confirmName, 'confirmName', v.LIMITS.teamName);
   const team = await loadTeam(deps.repo, caller.teamId);
+  requireAdmin(team, caller);
   if (confirmName.toLocaleLowerCase() !== team.meta.name.toLocaleLowerCase()) {
     throw new HttpError(400, 'confirm_name_mismatch');
   }
@@ -268,22 +288,75 @@ async function deletePlayer({ deps, caller, params: [playerId] }: Ctx) {
 
 async function patchMatch({ body, deps, caller }: Ctx) {
   const fields = v.matchFields(body());
+  // which matches count for the season is the admins' call
+  if ('seasonStart' in fields) requireAdmin(await loadTeam(deps.repo, caller.teamId), caller);
   return ok({ version: await deps.repo.patchMatch(caller.teamId, fields) });
 }
 
+/** A played match without who saved it when, to tell whether anything really changed. */
+const content = ({ changedBy: _by, changedAt: _at, ...rest }: PlayedMatch) => JSON.stringify(rest);
+
+const nameOf = (team: TeamData, memberId: string) => team.members.find((m) => m.id === memberId)?.displayName ?? '';
+
+/** Saves a played match (anyone may), keeping the version it replaces so it can be restored. */
 async function putPlayed({ body, deps, caller, params: [matchId] }: Ctx) {
   const played = v.playedMatch({ ...body(), id: v.id(matchId) });
-  return ok({ version: await deps.repo.putPlayed(caller.teamId, played) });
+  const team = await loadTeam(deps.repo, caller.teamId);
+  const now = deps.now().toISOString();
+  const current = team.played.find((m) => m.id === played.id);
+  if (current && content(current) === content(played)) return ok({ version: team.meta.version });
+  const saved: PlayedMatch = { ...played, changedBy: nameOf(team, caller.memberId), changedAt: now };
+  const previous = current ? { match: current, replacedAt: now } : undefined;
+  return ok({ version: await deps.repo.putPlayed(caller.teamId, saved, previous) });
 }
 
+/** Deletes a played match (admins only). It stays restorable for a while. */
 async function deletePlayed({ deps, caller, params: [matchId] }: Ctx) {
-  return ok({ version: await deps.repo.deletePlayed(caller.teamId, v.id(matchId)) });
+  const id = v.id(matchId);
+  const team = await loadTeam(deps.repo, caller.teamId);
+  requireAdmin(team, caller);
+  const current = team.played.find((m) => m.id === id);
+  const deleted = current && { match: current, deletedAt: deps.now().toISOString(), deletedBy: nameOf(team, caller.memberId) };
+  return ok({ version: await deps.repo.deletePlayed(caller.teamId, id, deleted) });
+}
+
+async function playedVersions({ deps, caller, params: [matchId] }: Ctx) {
+  return ok({ versions: await deps.repo.playedVersions(caller.teamId, v.id(matchId)) });
+}
+
+async function deletedPlayed({ deps, caller }: Ctx) {
+  return ok({ deleted: await deps.repo.deletedPlayed(caller.teamId, deps.now()) });
+}
+
+/** Makes a coach admin or not (admins only); the last admin stays. */
+async function setAdmin({ body, deps, caller, params: [memberId] }: Ctx) {
+  const admin = body().admin;
+  if (typeof admin !== 'boolean') throw new v.InvalidError('admin');
+  const team = await loadTeam(deps.repo, caller.teamId);
+  requireAdmin(team, caller);
+  const member = team.members.find((m) => m.id === memberId);
+  if (!member) throw new HttpError(404, 'member_not_found');
+  const admins = adminIds(team.members);
+  if (!admin && admins.has(member.id) && admins.size === 1) throw new HttpError(400, 'last_admin');
+  // a team that never had an admin marked: mark the one it has now, so taking it away is explicit
+  if (team.members.every((m) => !m.admin)) for (const id of admins) await deps.repo.setAdmin(caller.teamId, id, true);
+  return ok({ version: await deps.repo.setAdmin(caller.teamId, member.id, admin) });
+}
+
+/** A coach becomes admin when no admin has used the app for a while (a lost or replaced phone). */
+async function claimAdmin({ deps, caller }: Ctx) {
+  const team = await loadTeam(deps.repo, caller.teamId);
+  if (adminIds(team.members).has(caller.memberId)) return ok({ version: team.meta.version });
+  if (!canClaimAdmin(view(team, caller.memberId).members, deps.now())) throw new HttpError(403, 'admin_active');
+  return ok({ version: await deps.repo.setAdmin(caller.teamId, caller.memberId, true) });
 }
 
 async function removeMember({ deps, caller, params: [memberId] }: Ctx) {
   const team = await loadTeam(deps.repo, caller.teamId);
   const member = team.members.find((m) => m.id === memberId);
   if (!member) throw new HttpError(404, 'member_not_found');
+  // anyone may leave; removing someone else is for admins
+  if (member.id !== caller.memberId) requireAdmin(team, caller);
   if (team.members.length === 1) {
     // the last member leaving deletes the team and everything in it
     await deps.repo.deleteTeam(team);

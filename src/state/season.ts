@@ -8,3 +8,11 @@ export function useSeasonTotals(): Record<string, SeasonTotals> {
   const since = useStore((s) => s.match.seasonStart ?? '');
   return useMemo(() => seasonTotals(played, since), [played, since]);
 }
+
+/**
+ * Whether this device may delete history, change the season and manage the team: always on its own,
+ * in a shared team only as admin (unknown counts as yes; the server has the last word).
+ */
+export function useCanManage(): boolean {
+  return useStore((s) => !s.team || s.team.admin !== false);
+}

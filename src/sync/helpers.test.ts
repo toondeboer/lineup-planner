@@ -30,7 +30,11 @@ describe('toLink', () => {
       token: 'secret',
       memberId: 'm2',
       version: 3,
+      // a server from before admins lists no roles: everyone may do everything
+      admin: true,
     });
+    const coach = { id: 'm2', displayName: 'B', joinedAt: '2026-11-25T12:00:00Z', lastSeenAt: '2026-11-25T12:00:00Z', admin: false };
+    expect(toLink({ team: { ...team, members: [coach] }, token: 'secret' }).admin).toBe(false);
   });
 });
 

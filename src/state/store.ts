@@ -63,7 +63,10 @@ interface Store {
    * choice, temporary ratings, another plan). Availability, formation and keepers stay for next week.
    */
   savePlayed: (match: PlayedMatch) => void;
-  /** Changes a saved match (goals filled in later, minutes corrected), nothing else. */
+  /**
+   * Saves a change to a played match (goals filled in later, minutes corrected, an earlier version or a
+   * deleted match restored), and nothing else.
+   */
   updatePlayed: (match: PlayedMatch) => void;
   deletePlayed: (id: string) => void;
   /** Matches before `date` (YYYY-MM-DD) stop counting for season fairness. '' counts every match. */
@@ -191,7 +194,7 @@ export const useStore = create<Store>()(
           played: sortPlayed([...s.played.filter((m) => m.id !== record.id), record]),
           match: { ...s.match, pinned: {}, benchIds: [], seed: 0, fullTimeIds: [], tempRatings: {} },
         })),
-      updatePlayed: (record) => set((s) => ({ played: sortPlayed(s.played.map((m) => (m.id === record.id ? record : m))) })),
+      updatePlayed: (record) => set((s) => ({ played: sortPlayed([...s.played.filter((m) => m.id !== record.id), record]) })),
       deletePlayed: (id) => set((s) => ({ played: s.played.filter((m) => m.id !== id) })),
       setSeasonStart: (seasonStart) => set((s) => ({ match: { ...s.match, seasonStart } })),
       setFormation: (formationId) => set((s) => ({ match: { ...s.match, formationId, pinned: {} } })),

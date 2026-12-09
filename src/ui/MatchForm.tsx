@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { addDays, localDate, MAX_GOALS, type Goal, type Player } from '../core';
+import { addDays, localDate, MAX_GOALS, type Goal, type PlayedMatch, type Player } from '../core';
 import { useStrings } from '../i18n';
 import { Card, Chip, Grow, Heading, Muted, Row, Text } from './components';
 
@@ -12,6 +12,20 @@ import { Card, Chip, Grow, Heading, Muted, Row, Text } from './components';
 export function dayLabel(date: string, locale: string): string {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/** "3 Dec, 14:05" in the app's language: when a coach changed something. */
+export function whenLabel(iso: string, locale: string): string {
+  return new Date(iso).toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+/** "Sun 7 Dec · 2–1 · Goals: Jan, Piet": enough to tell versions of a match apart. */
+export function matchSummary(match: PlayedMatch, nameOf: (id: string) => string, locale: string, goalsSummary: (scorers: string) => string): string {
+  const parts = [dayLabel(match.date, locale)];
+  if (match.score) parts.push(`${match.score.for}–${match.score.against}`);
+  const scorers = (match.goals ?? []).filter((g) => g.scorerId).map((g) => nameOf(g.scorerId!));
+  if (scorers.length > 0) parts.push(goalsSummary(scorers.join(', ')));
+  return parts.join(' · ');
 }
 
 /** A goal while the coach fills it in: undefined = not answered yet. */

@@ -11,6 +11,7 @@ import {
 import { emptyMatch, type MatchState } from '../../src/core/match';
 import { sortPlayed } from '../../src/core/sanitize';
 import type { PlayedMatch } from '../../src/core/season';
+import { DELETED_KEEP_DAYS, MAX_VERSIONS, type DeletedPlayed, type PlayedVersion } from '../../src/core/sharing';
 import type { Player } from '../../src/core/types';
 import { TeamGoneError, type Member, type Repo, type TeamData, type TeamMeta, type TokenRecord } from './model';
 
@@ -20,6 +21,8 @@ type Key = { pk: string; sk: string };
 /**
  * One table, partition key `pk` and sort key `sk` (see docs/plans/shared-teams.md):
  *   TEAM#<id> META | MEMBER#<id> | PLAYER#<id> | MATCH | PLAYED#<id>,  INVITE#<code> INVITE,  TOKEN#<hash> TOKEN
+ * History has its own partition, so loading a team never reads it:
+ *   HISTORY#<id> VERSION#<match id>#<replaced at> | DELETED#<match id>
  * Every change is a transaction that also bumps the team's version, guarded by the version read just
  * before it (retried on a concurrent change), so versions are exact and never skipped.
  */
@@ -81,6 +84,7 @@ export class DynamoRepo implements Repo {
           joinedAt: item.joinedAt,
           lastSeenAt: item.lastSeenAt,
           tokenHash: item.tokenHash,
+          ...(item.admin ? { admin: true } : {}),
         });
       } else if (item.sk.startsWith('PLAYER#')) {
         players.push({ player: item.player, seq: item.seq ?? 0 });
@@ -149,12 +153,59 @@ export class DynamoRepo implements Repo {
     return this.change(teamId, [this.matchUpdate(teamId, fields)]);
   }
 
-  async putPlayed(teamId: string, match: PlayedMatch) {
-    return this.change(teamId, [this.put({ pk: teamPk(teamId), sk: `PLAYED#${match.id}`, played: match })]);
+  async putPlayed(teamId: string, match: PlayedMatch, previous?: PlayedVersion) {
+    const items: TransactItem[] = [
+      this.put({ pk: teamPk(teamId), sk: `PLAYED#${match.id}`, played: match }),
+      // restoring a deleted match: it is no longer deleted
+      this.del({ pk: historyPk(teamId), sk: `DELETED#${match.id}` }),
+    ];
+    if (previous) {
+      items.push(this.put({ pk: historyPk(teamId), sk: `VERSION#${match.id}#${previous.replacedAt}`, version: previous }));
+    }
+    const version = await this.change(teamId, items);
+    if (previous) {
+      // keep the newest versions only
+      const old = (await this.queryHistory(teamId, `VERSION#${match.id}#`)).sort((a, b) => b.sk.localeCompare(a.sk)).slice(MAX_VERSIONS);
+      if (old.length > 0) await this.batchDelete(old.map((i) => ({ pk: i.pk, sk: i.sk })));
+    }
+    return version;
   }
 
-  async deletePlayed(teamId: string, id: string) {
-    return this.change(teamId, [this.del({ pk: teamPk(teamId), sk: `PLAYED#${id}` })]);
+  async deletePlayed(teamId: string, id: string, deleted?: DeletedPlayed) {
+    const items: TransactItem[] = [this.del({ pk: teamPk(teamId), sk: `PLAYED#${id}` })];
+    if (deleted) items.push(this.put({ pk: historyPk(teamId), sk: `DELETED#${id}`, deleted }));
+    return this.change(teamId, items);
+  }
+
+  async playedVersions(teamId: string, id: string) {
+    const items = await this.queryHistory(teamId, `VERSION#${id}#`);
+    return items.sort((a, b) => b.sk.localeCompare(a.sk)).map((i) => i.version as PlayedVersion);
+  }
+
+  async deletedPlayed(teamId: string, now: Date) {
+    const cutoff = new Date(now.getTime() - DELETED_KEEP_DAYS * 86_400_000).toISOString();
+    const items = await this.queryHistory(teamId, 'DELETED#');
+    const expired = items.filter((i) => (i.deleted as DeletedPlayed).deletedAt < cutoff);
+    // tidy up on the way: matches deleted too long ago can't be restored any more
+    for (let i = 0; i < expired.length; i += 25) await this.batchDelete(expired.slice(i, i + 25).map((x) => ({ pk: x.pk, sk: x.sk })));
+    return items
+      .map((i) => i.deleted as DeletedPlayed)
+      .filter((d) => d.deletedAt >= cutoff)
+      .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+  }
+
+  async setAdmin(teamId: string, memberId: string, admin: boolean) {
+    return this.change(teamId, [
+      {
+        Update: {
+          TableName: this.table,
+          Key: { pk: teamPk(teamId), sk: `MEMBER#${memberId}` },
+          UpdateExpression: 'SET admin = :admin',
+          ConditionExpression: 'attribute_exists(pk)',
+          ExpressionAttributeValues: { ':admin': admin },
+        },
+      },
+    ]);
   }
 
   async rename(teamId: string, name: string) {
@@ -181,6 +232,7 @@ export class DynamoRepo implements Repo {
       ...items.filter((i) => i.sk.startsWith('MEMBER#')).map((i) => i.tokenHash as string),
     ]);
     for (const hash of hashes) keys.push(tokenKey(hash));
+    for (const item of await this.queryHistory(team.meta.id, '')) keys.push({ pk: item.pk, sk: item.sk });
     for (let i = 0; i < keys.length; i += 25) await this.batchDelete(keys.slice(i, i + 25));
   }
 
@@ -251,6 +303,7 @@ export class DynamoRepo implements Repo {
         joinedAt: m.joinedAt,
         lastSeenAt: m.lastSeenAt,
         tokenHash: m.tokenHash,
+        ...(m.admin ? { admin: true } : {}),
       }),
       this.put({ ...tokenKey(m.tokenHash), teamId, memberId: m.id, lastSeenAt: m.lastSeenAt }, true),
     ];
@@ -277,14 +330,23 @@ export class DynamoRepo implements Repo {
   }
 
   private async queryTeam(teamId: string) {
+    return this.queryPartition(teamPk(teamId), '');
+  }
+
+  /** History items of a team whose sort key starts with `prefix` ('' for all). */
+  private async queryHistory(teamId: string, prefix: string) {
+    return this.queryPartition(historyPk(teamId), prefix);
+  }
+
+  private async queryPartition(pk: string, prefix: string) {
     const items: (Key & Record<string, any>)[] = [];
     let start: Record<string, unknown> | undefined;
     do {
       const res = await this.db.send(
         new QueryCommand({
           TableName: this.table,
-          KeyConditionExpression: 'pk = :pk',
-          ExpressionAttributeValues: { ':pk': teamPk(teamId) },
+          KeyConditionExpression: prefix ? 'pk = :pk AND begins_with(sk, :prefix)' : 'pk = :pk',
+          ExpressionAttributeValues: prefix ? { ':pk': pk, ':prefix': prefix } : { ':pk': pk },
           ConsistentRead: true,
           ExclusiveStartKey: start,
         }),
@@ -307,6 +369,7 @@ export class DynamoRepo implements Repo {
 }
 
 const teamPk = (teamId: string) => `TEAM#${teamId}`;
+const historyPk = (teamId: string) => `HISTORY#${teamId}`;
 const inviteKey = (code: string): Key => ({ pk: `INVITE#${code}`, sk: 'INVITE' });
 const tokenKey = (hash: string): Key => ({ pk: `TOKEN#${hash}`, sk: 'TOKEN' });
 

@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import type { MemberView } from '../core';
+import type { DeletedPlayed, MemberView, PlayedVersion } from '../core';
 import { getStrings } from '../i18n';
 import { emptySync } from '../state/persisted';
 import { useStore } from '../state/store';
@@ -31,6 +31,30 @@ export async function loadMembers(): Promise<MemberView[]> {
   if (!team) return [];
   const result = await withAccessCheck(() => api.getTeam(team.token, 0));
   return 'team' in result ? result.team.members : [];
+}
+
+/** Earlier versions of a played match, newest first. */
+export async function loadVersions(matchId: string): Promise<PlayedVersion[]> {
+  const team = requireTeam();
+  return (await withAccessCheck(() => api.playedVersions(team.token, matchId))).versions;
+}
+
+/** Played matches deleted recently, which can still be restored. */
+export async function loadDeleted(): Promise<DeletedPlayed[]> {
+  const team = requireTeam();
+  return (await withAccessCheck(() => api.deletedPlayed(team.token))).deleted;
+}
+
+export async function setAdmin(memberId: string, admin: boolean) {
+  const team = requireTeam();
+  await withAccessCheck(() => api.setAdmin(team.token, memberId, admin));
+  if (memberId === team.memberId) useStore.getState().updateTeam({ admin });
+}
+
+export async function claimAdmin() {
+  const team = requireTeam();
+  await withAccessCheck(() => api.claimAdmin(team.token));
+  useStore.getState().updateTeam({ admin: true });
 }
 
 export async function resetInvite() {
@@ -81,6 +105,12 @@ export function errorMessage(e: unknown): string {
       return t.nameMismatch;
     case 'member_not_found':
       return t.memberNotFound;
+    case 'admin_only':
+      return t.adminOnly;
+    case 'admin_active':
+      return t.adminActive;
+    case 'last_admin':
+      return t.lastAdmin;
     default:
       return e.status >= 500 ? t.server : t.code(e.code);
   }

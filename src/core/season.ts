@@ -42,6 +42,9 @@ export interface PlayedMatch {
   score?: { for: number; against: number };
   /** Our goals, in order; may be fewer than the score when the coach skipped some. */
   goals?: Goal[];
+  /** In a shared team: the coach who last saved it, and when (set by the server). */
+  changedBy?: string;
+  changedAt?: string;
 }
 
 /** Something that went differently from the plan. */

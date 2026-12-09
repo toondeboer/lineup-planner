@@ -259,7 +259,7 @@ async function deletePlayer({ deps, caller, params: [playerId] }: Ctx) {
   const { match } = await loadTeam(deps.repo, teamId);
   const after = withoutPlayer(match, id);
   const changed = Object.fromEntries(
-    (['availableIds', 'guests', 'goalkeeperIds', 'pinned', 'tempRatings', 'fullTimeIds'] as const)
+    (['availableIds', 'guests', 'goalkeeperIds', 'pinned', 'tempRatings', 'fullTimeIds', 'benchIds'] as const)
       .filter((k) => JSON.stringify(after[k]) !== JSON.stringify(match[k]))
       .map((k) => [k, after[k]]),
   ) as Partial<MatchState>;

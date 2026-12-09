@@ -1,6 +1,6 @@
 import { FORMATIONS } from './formations';
 import { emptyMatch, type MatchState } from './match';
-import type { PlayedMatch, PlayedMinutes } from './season';
+import type { Goal, PlayedMatch, PlayedMinutes } from './season';
 import { ROLES, type Player, type Rating, type Role } from './types';
 
 /*
@@ -85,8 +85,12 @@ export function cleanMatch(v: unknown): MatchState {
     tempRatings,
     fullTimeIds: cleanIds(m.fullTimeIds),
     seasonStart: typeof m.seasonStart === 'string' && DATE.test(m.seasonStart) ? m.seasonStart : '',
+    benchIds: cleanIds(m.benchIds),
   };
 }
+
+/** Most goals one side can have in a match, as far as the app is concerned. */
+export const MAX_GOALS = 50;
 
 /** A day, YYYY-MM-DD. */
 export const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -104,9 +108,23 @@ export function cleanPlayedMatch(v: unknown): PlayedMatch | null {
       if (!isObject(m) || !minutes(m.played, matchMinutes) || !minutes(m.bench, matchMinutes)) continue;
       if ((m.played as number) + (m.bench as number) > matchMinutes) continue;
       players[id] = { played: m.played as number, bench: m.bench as number, benchStart: m.benchStart === true };
+      if (m.keeper === true) players[id].keeper = true;
     }
   }
-  return { id: v.id, date: v.date, matchMinutes, players };
+  const match: PlayedMatch = { id: v.id, date: v.date, matchMinutes, players };
+  const goalCount = (x: unknown) => typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= MAX_GOALS;
+  if (isObject(v.score) && goalCount(v.score.for) && goalCount(v.score.against)) {
+    match.score = { for: v.score.for as number, against: v.score.against as number };
+  }
+  if (Array.isArray(v.goals)) {
+    const optionalId = (x: unknown) => (typeof x === 'string' && x !== '' ? x : null);
+    match.goals = v.goals.filter(isObject).slice(0, MAX_GOALS).map((g): Goal => {
+      const goal: Goal = { scorerId: optionalId(g.scorerId), assistId: optionalId(g.assistId) };
+      if (g.ownGoal === true) goal.ownGoal = true;
+      return goal;
+    });
+  }
+  return match;
 }
 
 /** The usable played matches, each id once, oldest first. */

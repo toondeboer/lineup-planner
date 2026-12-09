@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -12,11 +12,24 @@ import {
 import { groupColor, groupLetter, makeStyles, useTheme, type TextVariant } from '../design';
 import { useStrings } from '../i18n';
 
+const ScrollLock = createContext<(locked: boolean) => void>(() => {});
+
+/** Stops the screen from scrolling while true, e.g. while the coach drags a player on the pitch. */
+export const useScrollLock = () => useContext(ScrollLock);
+
 export function Screen({ children }: { children: ReactNode }) {
   const styles = useStyles();
+  const [locked, setLocked] = useState(false);
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
-      <View style={styles.inner}>{children}</View>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.screenContent}
+      keyboardShouldPersistTaps="handled"
+      scrollEnabled={!locked}
+    >
+      <ScrollLock.Provider value={setLocked}>
+        <View style={styles.inner}>{children}</View>
+      </ScrollLock.Provider>
     </ScrollView>
   );
 }
@@ -30,6 +43,7 @@ export function Text({
   tabular,
   selectable,
   header,
+  numberOfLines,
   style,
   children,
 }: {
@@ -40,6 +54,8 @@ export function Text({
   selectable?: boolean;
   /** Announced as a heading by screen readers. */
   header?: boolean;
+  /** Cut off with … after this many lines. */
+  numberOfLines?: number;
   style?: StyleProp<TextStyle>;
   children: ReactNode;
 }) {
@@ -55,6 +71,7 @@ export function Text({
   return (
     <RNText
       selectable={selectable}
+      numberOfLines={numberOfLines}
       accessibilityRole={header ? 'header' : undefined}
       style={[t.typography[variant], { color }, tabular && { fontVariant: ['tabular-nums'] }, style]}
     >

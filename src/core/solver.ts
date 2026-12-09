@@ -46,6 +46,11 @@ export interface LineupInput {
    */
   fullTime?: string[];
   /**
+   * Players who must start on the bench (the coach moved them there). Only as many as there are bench
+   * places count, the last ones in the list first.
+   */
+  bench?: string[];
+  /**
    * The season so far. Among the plans that are equally good on the pitch, prefer the one that gives
    * the most minutes to whoever is owed most, and after that puts those who started on the bench least
    * often on the bench at kick-off. Never changes how good the plan is.
@@ -184,6 +189,11 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
   const wanted = (input.fullTime ?? []).filter((id) => rowOf.has(id));
   const mustPlayFull = new Uint8Array(n);
   if (room > 0) for (const id of wanted.slice(-room)) mustPlayFull[rowOf.get(id)!] = 1;
+  // each rotation group has one player on the bench at kick-off
+  const benchPlaces = Math.min(...sizings.map((s) => s.groupSizes.length));
+  const mustBench = new Uint8Array(n);
+  const benched = (input.bench ?? []).filter((id) => rowOf.has(id) && !mustPlayFull[rowOf.get(id)!]);
+  if (benchPlaces > 0) for (const id of benched.slice(-benchPlaces)) mustBench[rowOf.get(id)!] = 1;
   const unitsOf = (sizing: GroupSizing): Unit[] => {
     const units: Unit[] = [];
     let start = 0;
@@ -240,6 +250,7 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
       if (pinKeyOfRow[r] >= 0 && pinKeyOfRow[r] !== startKey) c += PIN_VIOLATION;
       if (pinnedStart >= 0 && pinnedStart !== r) c += PIN_VIOLATION;
       if (mustPlayFull[r] && onPitch < M) c += PIN_VIOLATION;
+      if (mustBench[r] && startKey >= 0) c += PIN_VIOLATION;
       col[r] = c;
     }
     columns.push(col);
@@ -287,6 +298,8 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
           c = first * (penK[r * K + pinKey] - lambda[pinKey]) + (minutes - first) * cheapest;
         }
         if (mustPlayFull[r] && !unit.full) c += PIN_VIOLATION;
+        // member 0 of a rotation group is the one on the bench at kick-off
+        if (mustBench[r] && (unit.full || m !== 0)) c += PIN_VIOLATION;
         cols[m * n + r] = c;
       }
     }
@@ -598,6 +611,9 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
         const g = group.solution.order.length;
         if (g < 3 || g > MAX_FLEXIBLE_GROUP) continue;
         const flexible = solveGroup(group.solution.order, group.slots, group.segments, { pins, strict: false });
+        // a player the coach moved to the bench must stay the one who starts there
+        const benchedHere = group.solution.order.find((p) => mustBench[rowOf.get(p.id)!]);
+        if (benchedHere && flexible.order[0]?.id !== benchedHere.id) continue;
         if (flexible.cost < group.solution.cost - 0.5) group.solution = flexible;
       }
     }

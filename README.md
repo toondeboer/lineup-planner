@@ -60,6 +60,12 @@ player is. Pass `goalkeeperIds` to choose explicitly.
 
 ## Manual overrides
 
+On the Plan tab, tap two players (on the pitch or the bench) to swap them, or drag one onto another. Two
+starters swap positions (both pinned); a bench player and a starter swap too, and the starter is then held on
+the bench at kick-off (`match.benchIds`, a constraint in the solver like pins). The pitch drawing is SVG; the
+touch areas are transparent views on top (`PitchTouch` in `src/ui/Pitch.tsx`) using `PanResponder`, so it works
+on phones and in the browser, and the screen stops scrolling while a player is dragged.
+
 `generatePlan({ ..., pinned: { ST: 'p5', CB1: 'p9' } })` forces those players to start in those
 slots (pin all 11 slots to force a complete starting XI). The groups, rotation order and
 substitution minutes are then recalculated around them: the players you leave out of the
@@ -76,17 +82,24 @@ the best plan around that choice.
 
 ## After the match and season minutes
 
-After a match, **Plan → Confirm the minutes** records who played how long (`src/app/played.tsx`): one tap when
-it went to plan, or a few prompts for what went differently (a substitution at another minute or not at all,
+After a match, **Plan → Confirm the minutes** (`src/app/played.tsx`) records the score (− and +), then for each of
+our goals who scored (a player, an own goal by the opponent, or don't know) and who assisted, one question at a
+time. Then the playing time: "As planned", or a few prompts for what went differently (a substitution at another minute or not at all,
 someone who left injured or was sent off and who came on, someone who didn't play). The changes are applied per
 minute (`playedMinutes` in `src/core/season.ts`), and every player can be corrected by 5 minutes at a time.
 Saving clears what was only for that match (forced starters, the whole-match choice, temporary ratings).
 
-**Minutes owed.** In each match, a player's fair share is their available minutes (pitch + bench, not after
-leaving injured) × the team's minutes on the pitch ÷ everyone's available minutes. With 14 players there all
-match that is 11 × 90 / 14 ≈ 70.7. Owed = fair share − minutes played, summed over the season (from
-`match.seasonStart`); the team's balances always add up to 0. **Season → Start a new season** moves the start
-to today; earlier matches are kept but stop counting.
+**Minutes owed** are about outfield time: the match's goalkeepers (`keeper` in the record) are left out. A
+player's fair share is their available minutes (pitch + bench, not after leaving injured) × the outfield minutes
+on the pitch ÷ every outfield player's available minutes. With 13 outfield players there all match that is
+10 × 90 / 13 ≈ 69.2. Owed = fair share − minutes played, summed over the season (from `match.seasonStart`); the
+balances always add up to 0.
+
+The **Stats** tab (`src/app/(tabs)/stats.tsx`) shows the results (won, drawn, lost, goals) and a table per player
+that sorts by any column (tap a header; again to reverse): matches, minutes, bench minutes, minutes owed, % of
+available minutes on the pitch, minutes per match, bench starts, minutes in goal, goals, assists, and goals +
+assists per match (`src/core/stats.ts`). **Start a new season** moves the start to today; earlier matches are
+kept but stop counting.
 
 **In the planner** (`season` in `LineupInput`) the season only breaks ties: among the plans with the best fit, it
 picks the assignment that gives the most minutes to whoever is owed most, then the one that puts those who

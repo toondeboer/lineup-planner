@@ -32,6 +32,8 @@ export interface MatchState {
    * Empty: every played match counts. Older saves and teams may lack it.
    */
   seasonStart: string;
+  /** Players the coach moved to the bench at kick-off. Older saves and teams may lack it. */
+  benchIds: string[];
 }
 
 export const emptyMatch: MatchState = {
@@ -46,6 +48,7 @@ export const emptyMatch: MatchState = {
   tempRatings: {},
   fullTimeIds: [],
   seasonStart: '',
+  benchIds: [],
 };
 
 /** Removes a player from the match (availability, guests, keeper choice, pins and temporary ratings). */
@@ -58,6 +61,7 @@ export function withoutPlayer(match: MatchState, id: string): MatchState {
     pinned: Object.fromEntries(Object.entries(match.pinned).filter(([, p]) => p !== id)),
     tempRatings: Object.fromEntries(Object.entries(match.tempRatings ?? {}).filter(([p]) => p !== id)),
     fullTimeIds: (match.fullTimeIds ?? []).filter((p) => p !== id),
+    benchIds: (match.benchIds ?? []).filter((p) => p !== id),
   };
 }
 

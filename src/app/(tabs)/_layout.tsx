@@ -37,6 +37,10 @@ export default function TabsLayout() {
         name="plan"
         options={{ title: s.screens.plan, tabBarIcon: ({ color, size }) => <TabIcon name="plan" color={color} size={size} /> }}
       />
+      <Tabs.Screen
+        name="stats"
+        options={{ title: s.screens.stats, tabBarIcon: ({ color, size }) => <TabIcon name="stats" color={color} size={size} /> }}
+      />
     </Tabs>
   );
 }

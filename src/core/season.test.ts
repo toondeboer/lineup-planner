@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { getFormation } from './formations';
 import { generatePlan } from './generate';
 import type { Plan } from './plan';
-import { addDays, playedMinutes, seasonInput, seasonTotals, withPlayed, type PlayedMatch } from './season';
+import { addDays, playedMinutes, seasonInput, seasonRecord, seasonTotals, withPlayed, type PlayedMatch } from './season';
+import { formatStat, sortStats, statValue } from './stats';
 import { ROLES, type Player, type Rating, type Role } from './types';
 
 const formation = getFormation('433');
@@ -34,6 +35,8 @@ describe('playedMinutes', () => {
     const m = playedMinutes(plan);
     expect(Object.keys(m)).toHaveLength(14);
     expect(sum(m)).toBe(11 * 90);
+    expect(m.gk.keeper).toBe(true);
+    expect(m.p0.keeper).toBeUndefined();
     for (const [id, x] of Object.entries(m)) {
       expect(x.played).toBe(plan.minutes[id]);
       expect(x.played + x.bench).toBe(90);
@@ -117,6 +120,62 @@ describe('seasonTotals', () => {
     expect(seasonInput({})).toBeUndefined();
   });
 
+  it('leaves goalkeepers out of minutes owed and bench starts', () => {
+    const players: PlayedMatch['players'] = {
+      gk: { played: 45, bench: 45, benchStart: false, keeper: true },
+      gk2: { played: 45, bench: 45, benchStart: true, keeper: true },
+      a: { played: 90, bench: 0, benchStart: false },
+      b: { played: 45, bench: 45, benchStart: true },
+    };
+    const t = seasonTotals([match('2026-09-06', players)]);
+    expect(t.gk).toMatchObject({ owed: 0, keeperMinutes: 45, benchStarts: 0 });
+    expect(t.gk2).toMatchObject({ owed: 0, keeperMinutes: 45, benchStarts: 0, bench: 45 });
+    // outfield: 135 minutes over 180 available, 67.5 each
+    expect(t.a.owed).toBeCloseTo(-22.5);
+    expect(t.b.owed).toBeCloseTo(22.5);
+    expect(t.b.benchStarts).toBe(1);
+  });
+
+  it('counts goals, assists and results', () => {
+    const players: PlayedMatch['players'] = { a: { played: 90, bench: 0, benchStart: false }, b: { played: 90, bench: 0, benchStart: false } };
+    const history: PlayedMatch[] = [
+      {
+        ...match('2026-09-06', players),
+        score: { for: 3, against: 1 },
+        goals: [
+          { scorerId: 'a', assistId: 'b' },
+          { scorerId: 'a', assistId: null },
+          { scorerId: null, assistId: null, ownGoal: true },
+        ],
+      },
+      { ...match('2026-09-13', players), score: { for: 0, against: 0 } },
+      { ...match('2026-09-20', players), score: { for: 1, against: 2 }, goals: [{ scorerId: 'b', assistId: 'a' }] },
+      match('2026-09-27', players),
+    ];
+    const t = seasonTotals(history);
+    expect(t.a).toMatchObject({ goals: 2, assists: 1 });
+    expect(t.b).toMatchObject({ goals: 1, assists: 1 });
+    expect(seasonRecord(history)).toEqual({ played: 3, won: 1, drawn: 1, lost: 1, goalsFor: 4, goalsAgainst: 3 });
+    expect(seasonRecord(history, '2026-09-10').played).toBe(2);
+  });
+
+  it('sorts the table by any column, ties by name', () => {
+    const t = seasonTotals([
+      match('2026-09-06', {
+        cas: { played: 90, bench: 0, benchStart: false },
+        bo: { played: 45, bench: 45, benchStart: true },
+        anna: { played: 45, bench: 45, benchStart: true },
+      }),
+    ]);
+    const rows = Object.entries(t).map(([id, totals]) => ({ id, name: id, totals }));
+    expect(sortStats(rows, { key: 'played', descending: true }).map((r) => r.id)).toEqual(['cas', 'anna', 'bo']);
+    expect(sortStats(rows, { key: 'owed', descending: true }).map((r) => r.id)).toEqual(['anna', 'bo', 'cas']);
+    expect(sortStats(rows, { key: 'name', descending: true }).map((r) => r.id)).toEqual(['cas', 'bo', 'anna']);
+    expect(statValue('share', t.bo)).toBe(50);
+    expect(formatStat('owed', statValue('owed', t.bo))).toBe('+15');
+    expect(formatStat('involvement', 0)).toBe('0.0');
+  });
+
   it('moves dates by days', () => {
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
     expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
@@ -153,6 +212,17 @@ describe('season fairness in the planner', () => {
       const options = auto.fullTimeOptions;
       const best = Math.max(...options.map((id) => Math.round(owed[id])));
       expect(Math.round(owed[fullTimer(plan)!])).toBeGreaterThanOrEqual(best);
+    }
+  });
+
+  it('starts a player the coach moved to the bench on the bench, keeping the rest as good as possible', () => {
+    for (const seed of [1, 2, 3]) {
+      const players = squad(seed);
+      const auto = generatePlan({ formation, players });
+      const starter = Object.values(auto.starting).find((id) => id !== 'gk')!;
+      const plan = generatePlan({ formation, players, benchIds: [starter] });
+      expect(plan.startingBench).toContain(starter);
+      expect(plan.optimal).toBe(true);
     }
   });
 

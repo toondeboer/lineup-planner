@@ -54,7 +54,7 @@ async function open(route, state = saved) {
 
 test('plan shows 11 starters, the bench and substitutions per moment', async () => {
   const { page, errors } = await open('/plan');
-  await page.waitForSelector('[aria-label="Slot GK"]');
+  await page.waitForSelector('[aria-label^="Slot GK"]');
   assert.equal(await page.locator('[aria-label^="Slot "]').count(), 11);
   // 14 outfield players: four start on the bench
   const bench = await page.locator('[aria-label^="Bench at kick-off: "]').getAttribute('aria-label');
@@ -118,7 +118,7 @@ test('a guest is saved apart from the squad and picked per match', async () => {
 
 test('forcing a starter recalculates the plan', async () => {
   const { page } = await open('/plan');
-  await page.click('[aria-label="Slot ST"]');
+  await page.click('[aria-label^="Slot ST"]');
   await page.getByRole('button', { name: 'Tim', exact: true }).click();
   await page.getByRole('button', { name: 'Reset to automatic lineup' }).waitFor();
   await page.getByRole('button', { name: 'Reset to automatic lineup' }).click();
@@ -128,7 +128,7 @@ test('forcing a starter recalculates the plan', async () => {
 
 test('share downloads a lineup image', async () => {
   const { page } = await open('/share');
-  await page.waitForSelector('[aria-label="Slot GK"]');
+  await page.waitForSelector('[aria-label^="Slot GK"]');
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 15000 }),
     page.getByRole('button', { name: 'Share image and text' }).click(),
@@ -150,7 +150,7 @@ test('an empty squad can load the demo team, plan with it and remove it', async 
   // the button only shows for an empty squad
   assert.equal(await page.getByRole('button', { name: 'Load demo team (15 players)' }).count(), 0);
   await page.getByRole('tab', { name: 'Plan' }).click();
-  await page.waitForSelector('[aria-label="Slot GK"]');
+  await page.waitForSelector('[aria-label^="Slot GK"]');
   assert.equal(await page.locator('[aria-label^="Slot "]').count(), 11);
 
   await page.getByRole('tab', { name: 'Squad' }).click();
@@ -163,7 +163,7 @@ test('an empty squad can load the demo team, plan with it and remove it', async 
 
 test('the language setting switches the app to Dutch and back', async () => {
   const { page, errors } = await open('/plan');
-  await page.waitForSelector('[aria-label="Slot GK"]');
+  await page.waitForSelector('[aria-label^="Slot GK"]');
   await page.getByRole('button', { name: 'Settings' }).first().click();
   await page.getByRole('button', { name: 'Nederlands', exact: true }).click();
   await page.getByRole('heading', { name: 'Taal' }).waitFor();
@@ -236,44 +236,89 @@ test('a damaged save still opens with the usable players', async () => {
     version: 1,
   };
   const { page, errors } = await open('/plan', damaged);
-  await page.waitForSelector('[aria-label="Slot GK"]');
+  await page.waitForSelector('[aria-label^="Slot GK"]');
   assert.equal(await page.locator('[aria-label^="Slot "]').count(), 11);
   assert.deepEqual(errors, []);
   await page.close();
 });
 
-test('after the match: save the minutes, see the season, and record what went differently', async () => {
+test('after the match: score, scorers, minutes, and the Stats tab', async () => {
   const fourteen = { ...saved, state: { ...saved.state, squad: squad.slice(0, 14), match: { ...saved.state.match, availableIds: squad.slice(0, 14).map((p) => p.id) } } };
   const { page, errors } = await open('/plan', fourteen);
-  await page.waitForSelector('[aria-label="Slot GK"]');
+  await page.waitForSelector('[aria-label^="Slot GK"]');
   await page.getByRole('button', { name: 'Confirm the minutes' }).click();
   await page.getByText('How did the match go?').waitFor();
-  await page.getByRole('button', { name: 'As planned: save the minutes' }).click();
+  // 2-1: who scored and who assisted, one question at a time
+  await page.getByRole('button', { name: 'Us: one goal more' }).click();
+  await page.getByRole('button', { name: 'Us: one goal more' }).click();
+  await page.getByRole('button', { name: 'Them: one goal more' }).click();
+  await page.getByText('Who scored goal 1?').waitFor();
+  await page.getByRole('button', { name: 'Jan', exact: true }).click();
+  await page.getByText('Assist for goal 1 (Jan)?').waitFor();
+  await page.getByRole('button', { name: 'Piet', exact: true }).click();
+  await page.getByText('Who scored goal 2?').waitFor();
+  await page.getByRole('button', { name: 'Own goal (opponent)' }).click();
+  await page.getByText('Goal 1: Jan (assist Piet)').waitFor();
+  await page.getByText('Goal 2: Own goal (opponent)').waitFor();
+  await page.getByRole('button', { name: 'Save the match' }).click();
 
-  await page.getByRole('button', { name: 'Season minutes' }).click();
+  await page.getByRole('tab', { name: 'Stats' }).click();
   await page.getByText('Saved matches').waitFor();
-  // 990 minutes over 14 players: 70.7 each. The keeper and the whole-match player played 90 (−19),
-  // the other twelve 67 or 68 (segments of 22 and 23 minutes): +3 or +4
-  assert.equal(await page.getByText('-19 min', { exact: true }).count(), 2);
-  assert.equal(await page.getByText(/^\+[34] min$/).count(), 12);
+  await page.getByText('1 match: 1 won · 0 drawn · 0 lost').waitFor();
+  await page.getByText('2–1 · 14 players').waitFor();
+  // keepers don't count: 900 outfield minutes over 13 players, 69.2 each. The whole-match player
+  // played 90 (-21), the others 67 or 68 (+1 or +2), the keeper 0
+  assert.equal(await page.getByText('-21', { exact: true }).count(), 1);
+  assert.equal(await page.getByText(/^\+[12]$/).count(), 12);
+  // sort by goals: Jan first
+  await page.getByRole('button', { name: 'Sort by Goals', exact: true }).click();
+  const firstName = await page.locator('text=Jan').first().boundingBox();
+  const gerrit = await page.locator('text=Gerrit').first().boundingBox();
+  assert.ok(firstName.y < gerrit.y);
 
   // the same day again, now with an injury: it replaces the saved match
   await page.goto(`${base}/played`);
   await page.getByText('This replaces the match already saved for this day.').waitFor();
   await page.getByRole('button', { name: 'Something went differently' }).click();
   await page.getByRole('button', { name: 'Someone left the pitch early' }).click();
-  await page.getByRole('button', { name: 'Gerrit', exact: true }).click();
-  await page.getByPlaceholder('At minute').fill('30');
+  await page.getByRole('button', { name: 'Jan', exact: true }).click();
+  await page.getByPlaceholder('At minute').fill('10');
   await page.getByRole('button', { name: 'Nobody', exact: true }).click();
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByText("Gerrit left at 30', nobody came on").waitFor();
-  await page.getByText('plan 90').waitFor();
-  await page.getByRole('button', { name: 'Save the minutes' }).click();
+  await page.getByText("Jan left at 10', nobody came on").waitFor();
+  await page.getByRole('button', { name: 'Save the match' }).click();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
 
-  await page.goto(`${base}/season`);
-  await page.getByText('Saved matches').waitFor();
-  assert.equal(await page.getByText(/^1 match · /).count(), 14);
-  assert.ok(await page.getByText('1 match · 30 min played · 0 min bench · 0× bench at kick-off').count());
+test('the lineup can be changed by tapping two players or dragging one onto another', async () => {
+  const { page, errors } = await open('/plan');
+  await page.waitForSelector('[aria-label^="Slot ST"]');
+  const label = (selector) => page.locator(selector).getAttribute('aria-label');
+  const nameIn = async (slot) => (await label(`[aria-label^="Slot ${slot}:"]`)).split(': ')[1];
+
+  // tap, tap: two starters swap places
+  const st = await nameIn('ST');
+  const lw = await nameIn('LW');
+  await page.click('[aria-label^="Slot ST:"]');
+  await page.click('[aria-label^="Slot LW:"]');
+  await page.getByRole('button', { name: 'Reset to automatic lineup' }).waitFor();
+  await page.waitForFunction(([a]) => document.querySelector('[aria-label^="Slot ST:"]')?.getAttribute('aria-label')?.endsWith(`: ${a}`), [lw]);
+  assert.equal(await nameIn('LW'), st);
+
+  // drag a bench player onto a starter: they swap, and the starter now starts on the bench
+  const bench = page.locator('[aria-label^="On the bench: "]').first();
+  const benchName = (await bench.getAttribute('aria-label')).split(': ')[1];
+  const target = await nameIn('RW');
+  const from = await bench.boundingBox();
+  const to = await page.locator('[aria-label^="Slot RW:"]').boundingBox();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2 - 10, { steps: 3 });
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForFunction(([b]) => document.querySelector('[aria-label^="Slot RW:"]')?.getAttribute('aria-label')?.endsWith(`: ${b}`), [benchName]);
+  await page.locator(`[aria-label="On the bench: ${target}"]`).waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });

@@ -97,6 +97,7 @@ function plan(inputs: Inputs, onDone: () => void): () => void {
         pinned: match.pinned,
         strictSwaps: match.strictSwaps,
         fullTimeIds: match.fullTimeIds ?? [],
+        benchIds: match.benchIds ?? [],
         season: seasonInput(seasonTotals(played, match.seasonStart ?? '')),
         seed: match.seed ? match.seed : undefined,
         timeLimitMs: TIME_LIMIT_MS,

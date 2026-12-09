@@ -17,7 +17,7 @@ import { useStore } from '../../state/store';
 import { usePlan } from '../../state/usePlan';
 import { Button, Card, Chip, GroupBadge, Grow, Heading, Muted, Row, Screen, Text, Title } from '../../ui/components';
 import { SubstitutionIcon } from '../../ui/icons';
-import { benchMarkers, Pitch, pitchMarkers } from '../../ui/Pitch';
+import { benchMarkers, Pitch, pitchMarkers, sameTarget, type PitchTarget } from '../../ui/Pitch';
 import { useStrings } from '../../i18n';
 
 function FitSummary({ plan }: { plan: Plan }) {
@@ -238,7 +238,9 @@ export default function PlanScreen() {
   const pin = useStore((s) => s.pin);
   const clearPins = useStore((s) => s.clearPins);
   const recalculate = useStore((s) => s.recalculate);
-  const [selected, setSelected] = useState<string | undefined>();
+  const arrange = useStore((s) => s.arrange);
+  const benchIds = useStore((s) => s.match.benchIds ?? []);
+  const [selected, setSelected] = useState<PitchTarget | undefined>();
 
   if (!plan) {
     return (
@@ -264,7 +266,28 @@ export default function PlanScreen() {
   const bench = benchMarkers(plan, players, s.pitch);
   const groups = rotationGroups(plan);
   const hasFullTime = plan.groups.some((g) => g.memberIds.length === 1);
-  const hasPins = Object.keys(pinned).length > 0;
+  const hasPins = Object.keys(pinned).length > 0 || benchIds.length > 0;
+  const selectedSlot = selected?.kind === 'slot' ? selected.slotId : undefined;
+
+  /** Swaps two players: both on the pitch, or one on the pitch and one on the bench. */
+  const swap = (a: PitchTarget, b: PitchTarget) => {
+    setSelected(undefined);
+    if (a.kind === 'slot' && b.kind === 'slot') {
+      const pa = plan.starting[a.slotId];
+      const pb = plan.starting[b.slotId];
+      arrange([{ slotId: a.slotId, playerId: pb }, { slotId: b.slotId, playerId: pa }], []);
+    } else if (a.kind !== b.kind) {
+      const slot = a.kind === 'slot' ? a : (b as Extract<PitchTarget, { kind: 'slot' }>);
+      const benched = a.kind === 'bench' ? a : (b as Extract<PitchTarget, { kind: 'bench' }>);
+      arrange([{ slotId: slot.slotId, playerId: benched.playerId }], [plan.starting[slot.slotId]]);
+    }
+  };
+  const tap = (target: PitchTarget) => {
+    if (!selected) setSelected(target);
+    else if (sameTarget(selected, target)) setSelected(undefined);
+    else if (selected.kind === 'bench' && target.kind === 'bench') setSelected(target);
+    else swap(selected, target);
+  };
   const otherWarnings = plan.warnings.filter((w) => w.type === 'no-goalkeeper-rating');
 
   return (
@@ -275,8 +298,9 @@ export default function PlanScreen() {
           formation={formation}
           markers={markers}
           bench={bench}
-          selectedSlot={selected}
-          onSlotPress={(s) => setSelected(s === selected ? undefined : s)}
+          selected={selected}
+          onTargetPress={tap}
+          onDrop={swap}
         />
       </View>
       <Row gap="sm">
@@ -301,29 +325,37 @@ export default function PlanScreen() {
         {pending ? t.updating : t.legend}
       </Muted>
 
-      {selected && (
+      {selected?.kind === 'bench' && (
         <Card>
-          <Heading>{t.whoStartsAt(slotLabel(formation, selected))}</Heading>
+          <Text>{t.benchSelected(nameOf(selected.playerId))}</Text>
+          <Button label={s.common.cancel} kind="secondary" onPress={() => setSelected(undefined)} />
+        </Card>
+      )}
+
+      {selectedSlot && (
+        <Card>
+          <Heading>{t.whoStartsAt(slotLabel(formation, selectedSlot))}</Heading>
+          <Muted>{t.swapHint}</Muted>
           <Row>
             {players.map((p) => (
               <Chip
                 key={p.id}
                 label={p.name}
-                selected={plan.starting[selected] === p.id}
+                selected={plan.starting[selectedSlot] === p.id}
                 onPress={() => {
-                  pin(selected, p.id);
+                  pin(selectedSlot, p.id);
                   setSelected(undefined);
                 }}
               />
             ))}
           </Row>
           <Row>
-            {pinned[selected] !== undefined && (
+            {pinned[selectedSlot] !== undefined && (
               <Button
                 label={t.backToAutomatic}
                 kind="secondary"
                 onPress={() => {
-                  pin(selected, undefined);
+                  pin(selectedSlot, undefined);
                   setSelected(undefined);
                 }}
               />
@@ -365,7 +397,6 @@ export default function PlanScreen() {
         <Heading>{t.afterHeading}</Heading>
         <Muted>{t.afterHint}</Muted>
         <Button label={t.confirmMinutes} kind="secondary" onPress={() => router.push('/played')} />
-        <Button label={t.seasonLink} kind="secondary" onPress={() => router.push('/season')} />
       </Card>
       {hasPins && (
         <Button

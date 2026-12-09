@@ -54,8 +54,9 @@ Still open from the README status table: image sharing on a phone, and everythin
 
 ### Next: fairness across a season and a wider audience
 
-- [x] **Match history and season minutes** (H / M). Played matches are saved (and shared with the team). The
-  Season screen shows each player's minutes, bench minutes, bench-at-kick-off count and minutes owed. Among
+- [x] **Match history and season minutes** (H / M). Played matches are saved with the score, scorers and assists
+  (and shared with the team). The Stats tab has a sortable table per player (minutes, bench, owed, ratios, goals,
+  assists) and the team's results; goalkeepers' minutes don't count for minutes owed. Among
   equally good plans the planner gives the extra minutes to whoever is owed most, then starts on the bench whoever
   did so least often. Still open: an opponent name per match, and editing a saved match's minutes.
 - [ ] **Configurable match format** (H / M). Match length (e.g. 2 × 35, 4 × 15 quarters) and team size (6v6, 8v8,
@@ -86,7 +87,8 @@ Still open from the README status table: image sharing on a phone, and everythin
 - [ ] **Collect availability from players** (M / L). Share a link in the team WhatsApp; players tap "in" or "out",
   and the match tab fills itself.
 - [ ] **Printable team sheet / PDF** (L / S) for the dressing room or the referee.
-- [ ] **Drag and drop on the pitch** to swap starters, and pin a whole rotation group (L / M).
+- [x] **Drag and drop on the pitch** to swap starters, or a starter with a bench player (tap two players works
+  too). Still open: pin a whole rotation group.
 - [ ] **App Store / Play Store release** (M / M). Done: bundle ID and package name, `eas.json`, export
   compliance, iOS TestFlight (internal). Parked: external TestFlight testers (texts ready in
   [docs/release.md](docs/release.md)). Still open: Android and Play Console, store listing, screenshots, privacy

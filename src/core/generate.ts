@@ -39,6 +39,8 @@ export interface PlanInput {
    * outfield players: three groups of 4 and one full-match player). Extra or unknown ids are ignored.
    */
   fullTimeIds?: string[];
+  /** Outfield players who start on the bench (moved there by the coach). Others are ignored. */
+  benchIds?: string[];
   /**
    * The season so far (see `seasonTotals`). Among equally good plans, whoever is owed most minutes gets
    * the extra minutes, and whoever started on the bench least often starts there.
@@ -114,6 +116,7 @@ export function* planSearch(input: PlanInput): Generator<void, Plan, void> {
     pinned: pinnedOutfield,
     strict: input.strictSwaps ?? false,
     fullTime: input.fullTimeIds,
+    bench: input.benchIds,
     season: input.season,
     seed: input.seed,
     timeLimitMs: input.timeLimitMs,

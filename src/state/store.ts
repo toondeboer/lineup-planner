@@ -4,6 +4,8 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import {
   demoSquad,
   emptyMatch,
+  getFormation,
+  slotGoalkeeper,
   restoreSquad,
   sortPlayed,
   withTempRatings,
@@ -67,6 +69,11 @@ interface Store {
   setFormation: (id: string) => void;
   toggleGoalkeeper: (id: string) => void;
   pin: (slotId: string, playerId: string | undefined) => void;
+  /**
+   * Changes the starting lineup from the pitch: each player in `starts` starts in that slot, and each
+   * player in `toBench` starts on the bench. The planner makes the best plan around that.
+   */
+  arrange: (starts: { slotId: string; playerId: string }[], toBench: string[]) => void;
   clearPins: () => void;
   recalculate: () => void;
   setStrictSwaps: (strict: boolean) => void;
@@ -178,7 +185,7 @@ export const useStore = create<Store>()(
       savePlayed: (record) =>
         set((s) => ({
           played: sortPlayed([...s.played.filter((m) => m.id !== record.id), record]),
-          match: { ...s.match, pinned: {}, seed: 0, fullTimeIds: [], tempRatings: {} },
+          match: { ...s.match, pinned: {}, benchIds: [], seed: 0, fullTimeIds: [], tempRatings: {} },
         })),
       deletePlayed: (id) => set((s) => ({ played: s.played.filter((m) => m.id !== id) })),
       setSeasonStart: (seasonStart) => set((s) => ({ match: { ...s.match, seasonStart } })),
@@ -199,9 +206,30 @@ export const useStore = create<Store>()(
             for (const [slot, id] of Object.entries(pinned)) if (id === playerId) delete pinned[slot];
             pinned[slotId] = playerId;
           }
-          return { match: { ...s.match, pinned } };
+          const benchIds = (s.match.benchIds ?? []).filter((id) => id !== playerId);
+          return { match: { ...s.match, pinned, benchIds } };
         }),
-      clearPins: () => set((s) => ({ match: { ...s.match, pinned: {}, seed: 0 } })),
+      arrange: (starts, toBench) =>
+        set((s) => {
+          const pinned = { ...s.match.pinned };
+          const moved = new Set([...starts.map((m) => m.playerId), ...toBench]);
+          for (const [slot, id] of Object.entries(pinned)) if (moved.has(id)) delete pinned[slot];
+          for (const { slotId, playerId } of starts) pinned[slotId] = playerId;
+          const benchIds = [...(s.match.benchIds ?? []).filter((id) => !moved.has(id)), ...toBench];
+          // whoever leaves goal is no longer a chosen keeper; a new keeper is pinned in goal
+          const gkSlot = slotGoalkeeper(getFormation(s.match.formationId));
+          const outOfGoal = (id: string) => moved.has(id) && pinned[gkSlot] !== id;
+          return {
+            match: {
+              ...s.match,
+              pinned,
+              benchIds,
+              goalkeeperIds: s.match.goalkeeperIds.filter((id) => !outOfGoal(id)),
+              fullTimeIds: (s.match.fullTimeIds ?? []).filter((id) => !toBench.includes(id)),
+            },
+          };
+        }),
+      clearPins: () => set((s) => ({ match: { ...s.match, pinned: {}, benchIds: [], seed: 0 } })),
       recalculate: () => set((s) => ({ match: { ...s.match, seed: (s.match.seed ?? 0) + 1 } })),
       setStrictSwaps: (strictSwaps) => set((s) => ({ match: { ...s.match, strictSwaps, seed: 0 } })),
       connectTeam: (team, squad, match, played, sync = emptySync) =>

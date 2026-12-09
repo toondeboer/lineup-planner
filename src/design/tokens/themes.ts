@@ -67,6 +67,8 @@ export interface ThemeColors {
     markerRing: string;
     markerEmpty: string;
     selected: string;
+    /** Behind the player a dragged player would swap with. */
+    dropTarget: string;
     /** Players who play the whole match are not in a rotation group. */
     fullTime: string;
     fullTimeLabel: string;
@@ -127,6 +129,7 @@ const pitchCommon = {
   markerRing: p.white,
   markerEmpty: p.grass.empty,
   selected: p.grass.highlight,
+  dropTarget: 'rgba(255,255,255,0.28)',
   fullTime: p.white,
   fullTimeLabel: p.grey[875],
   groups: p.groupPalette,

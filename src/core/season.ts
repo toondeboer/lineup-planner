@@ -15,6 +15,19 @@ export interface PlayedMinutes {
   bench: number;
   /** On the bench at kick-off. */
   benchStart: boolean;
+  /**
+   * Planned as goalkeeper in this match: their minutes are in goal and don't count for minutes owed.
+   * Missing means false.
+   */
+  keeper?: boolean;
+}
+
+/** One of our goals. Unknown scorer or assist: null. */
+export interface Goal {
+  scorerId: string | null;
+  assistId: string | null;
+  /** Put in their own net by the opponent (no scorer of ours). */
+  ownGoal?: boolean;
 }
 
 /** A match as it was played. Shared with the team like players are. */
@@ -25,6 +38,10 @@ export interface PlayedMatch {
   matchMinutes: number;
   /** Everyone who was there, by player id. */
   players: Record<string, PlayedMinutes>;
+  /** The final score, when the coach entered it. */
+  score?: { for: number; against: number };
+  /** Our goals, in order; may be fewer than the score when the coach skipped some. */
+  goals?: Goal[];
 }
 
 /** Something that went differently from the plan. */
@@ -84,6 +101,7 @@ export function playedMinutes(plan: Plan, changes: MatchChange[] = []): Record<s
     }
   }
 
+  const keepers = new Set(plan.goalkeepers.map((g) => g.playerId));
   const result: Record<string, PlayedMinutes> = {};
   for (const id of ids) {
     const o = on.get(id)!;
@@ -96,7 +114,7 @@ export function playedMinutes(plan: Plan, changes: MatchChange[] = []): Record<s
     }
     // someone who didn't play at all and wasn't there isn't part of this match
     if (played === 0 && bench === 0) continue;
-    result[id] = { played, bench, benchStart: a[0] === 1 && o[0] === 0 };
+    result[id] = { played, bench, benchStart: a[0] === 1 && o[0] === 0, ...(keepers.has(id) ? { keeper: true } : {}) };
   }
   return result;
 }
@@ -114,20 +132,50 @@ export interface SeasonTotals {
   matches: number;
   played: number;
   bench: number;
+  /** Times on the bench at kick-off as an outfield player. */
   benchStarts: number;
+  /** Minutes in goal (in matches they were planned as goalkeeper). */
+  keeperMinutes: number;
   /**
-   * Fair share minus minutes played, summed over their matches. Positive: they played less than their
-   * share; the balances of everyone add up to 0.
+   * Fair share minus minutes played as an outfield player, summed over their matches. Positive: they
+   * played less than their share; the balances of everyone add up to 0. Matches in goal don't count.
    */
   owed: number;
+  goals: number;
+  assists: number;
+}
+
+/** The team's results. */
+export interface SeasonRecord {
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  goalsFor: number;
+  goalsAgainst: number;
+}
+
+export function seasonRecord(history: PlayedMatch[], since = ''): SeasonRecord {
+  const r: SeasonRecord = { played: 0, won: 0, drawn: 0, lost: 0, goalsFor: 0, goalsAgainst: 0 };
+  for (const m of history) {
+    if (m.date < since || !m.score) continue;
+    r.played++;
+    r.goalsFor += m.score.for;
+    r.goalsAgainst += m.score.against;
+    if (m.score.for > m.score.against) r.won++;
+    else if (m.score.for < m.score.against) r.lost++;
+    else r.drawn++;
+  }
+  return r;
 }
 
 /**
  * Each player's season from the played matches on or after `since` (YYYY-MM-DD; '' for all).
  *
- * In a match, a player's fair share is their available minutes (pitch + bench) times the team's
- * minutes on the pitch divided by everyone's available minutes. With 14 players there all match that is
- * 11 × 90 / 14 ≈ 70.7 minutes each. A player who left injured was available for less, so their fair
+ * Minutes owed are about outfield time: the goalkeepers of a match are left out of it. A player's fair
+ * share is their available minutes (pitch + bench) times the outfield minutes on the pitch divided by
+ * every outfield player's available minutes. With 13 outfield players there all match that is
+ * 10 × 90 / 13 ≈ 69.2 minutes each. A player who left injured was available for less, so their fair
  * share is smaller too.
  */
 export function seasonTotals(history: PlayedMatch[], since = ''): Record<string, SeasonTotals> {
@@ -135,15 +183,26 @@ export function seasonTotals(history: PlayedMatch[], since = ''): Record<string,
   for (const match of history) {
     if (match.date < since) continue;
     const entries = Object.entries(match.players);
-    const pitch = entries.reduce((sum, [, m]) => sum + m.played, 0);
-    const available = entries.reduce((sum, [, m]) => sum + m.played + m.bench, 0);
+    const outfield = entries.filter(([, m]) => !m.keeper);
+    const pitch = outfield.reduce((sum, [, m]) => sum + m.played, 0);
+    const available = outfield.reduce((sum, [, m]) => sum + m.played + m.bench, 0);
+    const total = (id: string) =>
+      (totals[id] ??= { matches: 0, played: 0, bench: 0, benchStarts: 0, keeperMinutes: 0, owed: 0, goals: 0, assists: 0 });
     for (const [id, m] of entries) {
-      const t = (totals[id] ??= { matches: 0, played: 0, bench: 0, benchStarts: 0, owed: 0 });
+      const t = total(id);
       t.matches++;
       t.played += m.played;
       t.bench += m.bench;
+      if (m.keeper) {
+        t.keeperMinutes += m.played;
+        continue;
+      }
       if (m.benchStart) t.benchStarts++;
       if (available > 0) t.owed += ((m.played + m.bench) * pitch) / available - m.played;
+    }
+    for (const goal of match.goals ?? []) {
+      if (goal.scorerId && !goal.ownGoal) total(goal.scorerId).goals++;
+      if (goal.assistId) total(goal.assistId).assists++;
     }
   }
   return totals;

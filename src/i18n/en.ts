@@ -120,6 +120,9 @@ export const en = {
     legend:
       'Colours and letters show rotation groups; the bench shows who starts there and when they come on. Tap two players to swap them, or drag one onto another. A player you move to the bench starts there.',
     whoStartsAt: (position: string) => `Who starts at ${position}?`,
+    movedLegend: 'Dots: players you moved.',
+    fitOf: (name: string) => `Rings show where ${name} fits.`,
+    fitLegend: { preferred: 'preferred', ok: 'OK', emergency: 'emergency', unsuited: 'faded: not suited' },
     swapHint: 'Or tap another player on the pitch or the bench to swap.',
     benchSelected: (name: string) => `Tap a player on the pitch to swap ${name} in.`,
     backToAutomatic: 'Back to automatic',
@@ -142,6 +145,13 @@ export const en = {
       optimal: 'Best plan: every rotation was checked, and no other line-up fits better.',
       notOptimal: 'Best plan found in the time available. It may not be the very best.',
       emergencyHint: 'Some minutes are in emergency positions. Rating players for more positions on the Squad tab may help.',
+      comparing: 'Comparing your changes with the best plan…',
+      asGood: 'Your changes keep the plan as good as the best one.',
+      worse: 'Your changes make the plan fit less well than the best plan:',
+      change: (label: string, before: number, after: number) => `${label}: ${before} → ${after} min`,
+      shifts: (before: number, after: number) => `Position changes at substitutions: ${before} → ${after}`,
+      labels: { preferred: 'Preferred', ok: 'OK', emergency: 'Emergency', unsuited: 'Not suited' },
+      backToBest: 'Back to the best plan',
     },
     open: {
       title: (position: string) => `${position} is open`,
@@ -176,6 +186,8 @@ export const en = {
 
   pitch: {
     benchPlayer: (name: string) => `On the bench: ${name}`,
+    moved: (impact: string) => `moved, ${impact}`,
+    impact: { same: 'as good', small: 'a bit worse', big: 'at an emergency position', severe: 'at a position not suited' },
     bench: 'Bench',
     offAt: (minute: number) => `off ${minute}'`,
     onAt: (minute: number) => `on ${minute}'`,

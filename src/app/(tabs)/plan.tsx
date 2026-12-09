@@ -1,8 +1,13 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import {
+  compareWithBest,
+  overridesMatch,
+  rating,
   rotationGroups,
+  shifts,
+  type Comparison,
   slotLabel,
   substitutionMoments,
   type Formation,
@@ -14,26 +19,63 @@ import {
 import { makeStyles, useTheme } from '../../design';
 import { useSeasonTotals } from '../../state/season';
 import { useStore } from '../../state/store';
-import { usePlan } from '../../state/usePlan';
+import { hasOverrides, usePlan } from '../../state/usePlan';
 import { Button, Card, Chip, GroupBadge, Grow, Heading, Muted, Row, Screen, Text, Title } from '../../ui/components';
 import { SubstitutionIcon } from '../../ui/icons';
 import { benchMarkers, Pitch, pitchMarkers, sameTarget, type PitchTarget } from '../../ui/Pitch';
 import { useStrings } from '../../i18n';
 
-function FitSummary({ plan }: { plan: Plan }) {
+/**
+ * How well the plan fits. With the coach's lineup changes it compares with the best plan without them:
+ * "as good", or what got worse, with a way back.
+ */
+function FitSummary({
+  plan,
+  changed,
+  baseline,
+  comparison,
+}: {
+  plan: Plan;
+  changed: boolean;
+  baseline: Plan | null | undefined;
+  comparison: Comparison | undefined;
+}) {
   const t = useStrings().plan.fit;
+  const clearOverrides = useStore((s) => s.clearOverrides);
   const { fit } = plan;
   const total = fit.preferred + fit.ok + fit.emergency + fit.unsuited;
   const pct = (n: number) => `${Math.round((100 * n) / total)}%`;
+  const buckets = ['unsuited', 'emergency', 'ok', 'preferred'] as const;
   return (
     <Card>
       <Heading>{t.heading}</Heading>
       <Text>
         {t.summary(pct(fit.preferred), pct(fit.ok), pct(fit.emergency), pct(fit.unsuited))}
       </Text>
-      <Text tone={plan.optimal ? 'success' : 'muted'}>
-        {plan.optimal ? t.optimal : t.notOptimal}
-      </Text>
+      {!changed ? (
+        <Text tone={plan.optimal ? 'success' : 'muted'}>{plan.optimal ? t.optimal : t.notOptimal}</Text>
+      ) : !baseline || !comparison ? (
+        <Muted>{t.comparing}</Muted>
+      ) : !comparison.worse ? (
+        <Text tone="success">{t.asGood}</Text>
+      ) : (
+        <>
+          <Text tone="warning">{t.worse}</Text>
+          {buckets
+            .filter((b) => baseline.fit[b] !== fit[b])
+            .map((b) => (
+              <Text key={b} tone="warning" tabular>
+                {t.change(t.labels[b], baseline.fit[b], fit[b])}
+              </Text>
+            ))}
+          {shifts(baseline) !== shifts(plan) && (
+            <Text tone="warning" tabular>
+              {t.shifts(shifts(baseline), shifts(plan))}
+            </Text>
+          )}
+          <Button label={t.backToBest} kind="secondary" onPress={clearOverrides} />
+        </>
+      )}
       {fit.emergency > 0 && fit.unsuited === 0 && (
         <Muted>{t.emergencyHint}</Muted>
       )}
@@ -233,7 +275,15 @@ export default function PlanScreen() {
   const styles = useStyles();
   const s = useStrings();
   const t = s.plan;
-  const { plan, error, formation, players, pending } = usePlan();
+  const { plan, error, formation, players, pending, baseline } = usePlan({ baseline: true });
+  const match = useStore((s) => s.match);
+  const clearOverrides = useStore((s) => s.clearOverrides);
+  const changed = hasOverrides(match);
+  // moved everyone back to where the best plan has them: no changes left to keep
+  const backToBest = changed && !pending && !!plan && !!baseline && overridesMatch(match, baseline);
+  useEffect(() => {
+    if (backToBest) clearOverrides();
+  }, [backToBest, clearOverrides]);
   const pinned = useStore((s) => s.match.pinned);
   const pin = useStore((s) => s.pin);
   const clearPins = useStore((s) => s.clearPins);
@@ -262,8 +312,17 @@ export default function PlanScreen() {
   }
 
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? id;
-  const markers = pitchMarkers(plan, formation, players, { pinned, notes: s.pitch });
-  const bench = benchMarkers(plan, players, s.pitch);
+  const movedByCoach = new Set([...Object.values(match.pinned), ...(match.benchIds ?? [])]);
+  const comparison = changed && baseline && !pending ? compareWithBest(plan, baseline, formation, players, movedByCoach) : undefined;
+  const markers = pitchMarkers(plan, formation, players, { moved: comparison?.moved, notes: s.pitch });
+  const bench = benchMarkers(plan, players, s.pitch, comparison?.moved);
+  const movedAny = Object.keys(comparison?.moved ?? {}).length > 0;
+  // the selected (or dragged) player's rating at every other position
+  const selectedPlayerId = selected?.kind === 'slot' ? plan.starting[selected.slotId] : selected?.playerId;
+  const selectedPlayer = players.find((p) => p.id === selectedPlayerId);
+  const fitBySlot = selectedPlayer
+    ? Object.fromEntries(formation.slots.map((slot) => [slot.id, rating(selectedPlayer, slot.role)]))
+    : undefined;
   const groups = rotationGroups(plan);
   const hasFullTime = plan.groups.some((g) => g.memberIds.length === 1);
   const hasPins = Object.keys(pinned).length > 0 || benchIds.length > 0;
@@ -299,8 +358,11 @@ export default function PlanScreen() {
           markers={markers}
           bench={bench}
           selected={selected}
+          fitBySlot={fitBySlot}
           onTargetPress={tap}
           onDrop={swap}
+          onDragStart={setSelected}
+          onDragCancel={() => setSelected(undefined)}
         />
       </View>
       <Row gap="sm">
@@ -321,6 +383,11 @@ export default function PlanScreen() {
           </Row>
         )}
       </Row>
+      {selectedPlayer ? (
+        <FitLegend title={t.fitOf(selectedPlayer.name)} items={t.fitLegend} fadedUnsuited />
+      ) : movedAny ? (
+        <FitLegend title={t.movedLegend} items={{ preferred: s.pitch.impact.same, ok: s.pitch.impact.small, emergency: s.pitch.impact.big, unsuited: s.pitch.impact.severe }} />
+      ) : null}
       <Muted>
         {pending ? t.updating : t.legend}
       </Muted>
@@ -365,7 +432,8 @@ export default function PlanScreen() {
         </Card>
       )}
 
-      <OpenPositions plan={plan} formation={formation} players={players} />
+      {/* positions left open by the coach's own moves need no prompt */}
+      {!changed && <OpenPositions plan={plan} formation={formation} players={players} />}
 
       <WholeMatch plan={plan} players={players} />
 
@@ -409,7 +477,7 @@ export default function PlanScreen() {
         />
       )}
 
-      <FitSummary plan={plan} />
+      <FitSummary plan={plan} changed={changed} baseline={baseline} comparison={comparison} />
 
       <Substitutions moments={substitutionMoments(plan, players)} />
 
@@ -431,7 +499,45 @@ export default function PlanScreen() {
   );
 }
 
+/** A line of coloured dots with words: the colours on the pitch never stand alone. */
+function FitLegend({
+  title,
+  items,
+  fadedUnsuited,
+}: {
+  title: string;
+  items: Record<'preferred' | 'ok' | 'emergency' | 'unsuited', string>;
+  /** Unsuited positions are faded rather than red (when showing where a player fits). */
+  fadedUnsuited?: boolean;
+}) {
+  const styles = useStyles();
+  const t = useTheme();
+  return (
+    <Row gap="sm">
+      <Text variant="caption" tone="muted">
+        {title}
+      </Text>
+      {(['preferred', 'ok', 'emergency', 'unsuited'] as const).map((k) => (
+        <Row key={k} gap="xs" wrap={false}>
+          <View
+            style={[
+              styles.dot,
+              k === 'unsuited' && fadedUnsuited
+                ? { backgroundColor: t.color.text.muted, opacity: t.color.pitch.unsuitedOpacity }
+                : { backgroundColor: t.color.pitch.fit[k] },
+            ]}
+          />
+          <Text variant="caption" tone="muted">
+            {items[k]}
+          </Text>
+        </Row>
+      ))}
+    </Row>
+  );
+}
+
 const useStyles = makeStyles((t) => ({
+  dot: { width: 10, height: 10, borderRadius: 5, borderWidth: 1, borderColor: t.color.border.subtle },
   pending: { opacity: t.opacity.pending },
   moment: { gap: t.space.xs, paddingTop: t.space.sm },
   change: { gap: t.space.xxs },

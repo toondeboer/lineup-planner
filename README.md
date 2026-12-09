@@ -66,6 +66,14 @@ the bench at kick-off (`match.benchIds`, a constraint in the solver like pins). 
 touch areas are transparent views on top (`PitchTouch` in `src/ui/Pitch.tsx`) using `PanResponder`, so it works
 on phones and in the browser, and the screen stops scrolling while a player is dragged.
 
+While a player is selected or dragged, every position gets a ring in that player's rating colour (green
+preferred, yellow OK, orange emergency) and positions they're not suited for fade. After a change, the app also
+makes the best plan without the changes (`usePlan({ baseline: true })`) and compares (`src/core/impact.ts`):
+Position fit says whether the plan is still as good or what got worse, with a way back. Each player the coach
+moved who now starts somewhere else gets a dot: green (as good), yellow (a bit worse), orange (now at an
+emergency position), red (now at a position they're not suited for). When every change matches the best plan
+again, the changes are cleared. Open-position prompts are hidden while the lineup has manual changes.
+
 `generatePlan({ ..., pinned: { ST: 'p5', CB1: 'p9' } })` forces those players to start in those
 slots (pin all 11 slots to force a complete starting XI). The groups, rotation order and
 substitution minutes are then recalculated around them: the players you leave out of the

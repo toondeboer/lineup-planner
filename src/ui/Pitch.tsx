@@ -1,7 +1,7 @@
-import { useMemo, useState, type RefObject } from 'react';
-import { PanResponder, Platform, View, type ViewStyle } from 'react-native';
+import { useRef, useState, type RefObject } from 'react';
+import { Platform, View, type GestureResponderEvent, type ViewStyle } from 'react-native';
 import Svg, { Circle, G, Line, Rect, Text as SvgText } from 'react-native-svg';
-import { rotationGroupOf, type Formation, type Plan, type Player } from '../core';
+import { rotationGroupOf, type Formation, type Impact, type Plan, type Player, type Rating } from '../core';
 import { groupColor, groupLetter, lightTheme, makeStyles, useTheme, type Theme } from '../design';
 import { componentTokens, type ComponentTokens } from '../design/tokens/components';
 import { useStrings, type Strings } from '../i18n';
@@ -15,8 +15,11 @@ export interface PitchMarker {
   name: string;
   /** The player's rotation group, or undefined when they play the whole match. */
   group?: number;
-  /** Shown with a pin dot when the user fixed this player in place. */
-  pinned?: boolean;
+  /**
+   * The coach moved this player away from where the best plan has them: a dot in the colour of how much
+   * that cost (green: nothing).
+   */
+  impact?: Impact;
   /** Small label under the name, e.g. "off 23'". */
   note?: string;
   /** Text in the disc for a bench marker (the group letter, or GK). */
@@ -49,7 +52,7 @@ export function pitchMarkers(
   plan: Plan,
   formation: Formation,
   players: Player[],
-  options: { pinned?: Record<string, string | undefined>; notes?: Strings['pitch'] } = {},
+  options: { moved?: Record<string, Impact>; notes?: Strings['pitch'] } = {},
 ): Record<string, PitchMarker> {
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? id;
   const firstOff = new Map<string, number>();
@@ -62,7 +65,7 @@ export function pitchMarkers(
       id,
       name: nameOf(id),
       group: rotationGroupOf(plan, { slotId: slot.id }),
-      pinned: options.pinned?.[slot.id] !== undefined,
+      impact: options.moved?.[id],
       note: options.notes && firstOff.has(id) ? options.notes.offAt(firstOff.get(id)!) : undefined,
     };
   }
@@ -70,7 +73,7 @@ export function pitchMarkers(
 }
 
 /** The players on the bench at kick-off, in their group's colour, with the minute they come on. */
-export function benchMarkers(plan: Plan, players: Player[], text: Strings['pitch']): PitchMarker[] {
+export function benchMarkers(plan: Plan, players: Player[], text: Strings['pitch'], moved?: Record<string, Impact>): PitchMarker[] {
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? id;
   const keepers = new Set(plan.goalkeepers.map((g) => g.playerId));
   return plan.startingBench.map((id) => {
@@ -82,6 +85,7 @@ export function benchMarkers(plan: Plan, players: Player[], text: Strings['pitch
       group,
       badge: keepers.has(id) ? 'GK' : group === undefined ? '' : groupLetter(group),
       note: on === undefined ? undefined : text.onAt(on),
+      impact: moved?.[id],
     };
   });
 }
@@ -90,6 +94,10 @@ const exportTheme: PitchTheme = { ...lightTheme, component: componentTokens(ligh
 
 /** Something on the pitch drawing the coach can tap or drag: a starting position, or a bench player. */
 export type PitchTarget = { kind: 'slot'; slotId: string } | { kind: 'bench'; playerId: string };
+
+/** The colour for a rating (3 preferred … 0 not suited) or a move's impact, from the pitch's fit colours. */
+const RATING_FIT = ['unsuited', 'emergency', 'ok', 'preferred'] as const;
+const IMPACT_FIT = { same: 'preferred', small: 'ok', big: 'emergency', severe: 'unsuited' } as const;
 
 export const sameTarget = (a: PitchTarget | undefined, b: PitchTarget | undefined) =>
   !!a && !!b && (a.kind === 'slot' ? b.kind === 'slot' && a.slotId === b.slotId : b.kind === 'bench' && a.playerId === b.playerId);
@@ -114,8 +122,11 @@ export function Pitch({
   markers,
   bench = [],
   selected,
+  fitBySlot,
   onTargetPress,
   onDrop,
+  onDragStart,
+  onDragCancel,
   title,
   svgRef,
   forExport,
@@ -125,16 +136,23 @@ export function Pitch({
   /** Players on the bench at kick-off, shown in a strip below the pitch. */
   bench?: PitchMarker[];
   selected?: PitchTarget;
+  /** The selected player's rating per slot: rings in the rating's colour, unsuited positions faded. */
+  fitBySlot?: Record<string, Rating>;
   /** Makes the players tappable. */
   onTargetPress?: (target: PitchTarget) => void;
   /** Makes the players draggable: `from` was dropped on `to`. */
   onDrop?: (from: PitchTarget, to: PitchTarget) => void;
+  /** A drag began (to show where the player fits), or ended without a drop. */
+  onDragStart?: (target: PitchTarget) => void;
+  onDragCancel?: () => void;
   title?: string;
   svgRef?: RefObject<Svg | null>;
   forExport?: boolean;
 }) {
   const appTheme = useTheme();
   const s = useStrings().pitch;
+  /** ", moved: …" for screen readers, so the dot's colour is never the only cue. */
+  const impactNote = (marker: PitchMarker | undefined) => (marker?.impact ? `, ${s.moved(s.impact[marker.impact])}` : '');
   const t: PitchTheme = forExport ? exportTheme : appTheme;
   const pitch = t.color.pitch;
   const m = t.component.pitchMarker;
@@ -166,21 +184,26 @@ export function Pitch({
           const marker = markers[slot.id];
           const { x: cx, y: cy } = slotCenter(slot);
           const isSelected = sameTarget(selected, { kind: 'slot', slotId: slot.id });
+          const fit = fitBySlot?.[slot.id];
+          const rated = fit !== undefined && fit > 0;
+          // with a player selected, rings show their rating here; otherwise the selected disc is highlighted
+          const ring = rated ? pitch.fit[RATING_FIT[fit]] : isSelected && !fitBySlot ? pitch.selected : pitch.markerRing;
+          const ringWidth = rated || isSelected ? m.selectedRingWidth : m.ringWidth;
           const fullTime = marker !== undefined && marker.group === undefined;
           const fill = marker ? groupColor(t, marker.group) : pitch.markerEmpty;
           return (
             // when interactive, the touch layer on top carries the label
-            <G key={slot.id} accessibilityLabel={interactive ? undefined : `Slot ${slot.id}`}>
-              <Circle
-                cx={cx}
-                cy={cy}
-                r={m.radius}
-                fill={fill}
-                stroke={isSelected ? pitch.selected : pitch.markerRing}
-                strokeWidth={isSelected ? m.selectedRingWidth : m.ringWidth}
-              />
-              {marker?.pinned ? (
-                <Circle cx={cx + 3.8} cy={cy - 3.8} r={m.pinRadius} fill={pitch.selected} stroke={pitch.grass} strokeWidth={0.4} />
+            <G
+              key={slot.id}
+              accessibilityLabel={interactive ? undefined : `Slot ${slot.id}`}
+              opacity={fit === 0 && !isSelected ? pitch.unsuitedOpacity : 1}
+            >
+              {isSelected && fitBySlot ? (
+                <Circle cx={cx} cy={cy} r={m.radius + 1.8} fill="none" stroke={pitch.markerRing} strokeWidth={m.ringWidth} />
+              ) : null}
+              <Circle cx={cx} cy={cy} r={m.radius} fill={fill} stroke={ring} strokeWidth={ringWidth} />
+              {marker?.impact ? (
+                <Circle cx={cx + 3.8} cy={cy - 3.8} r={m.pinRadius} fill={pitch.fit[IMPACT_FIT[marker.impact]]} stroke={pitch.grass} strokeWidth={0.4} />
               ) : null}
               <SvgText
                 fontFamily={font}
@@ -224,6 +247,9 @@ export function Pitch({
                     stroke={isSelected ? pitch.selected : pitch.markerRing}
                     strokeWidth={isSelected ? m.selectedRingWidth : m.ringWidth}
                   />
+                  {marker.impact ? (
+                    <Circle cx={cx + 3.8} cy={cy - 3.8} r={m.pinRadius} fill={pitch.fit[IMPACT_FIT[marker.impact]]} stroke={pitch.stripe} strokeWidth={0.4} />
+                  ) : null}
                   <SvgText fontFamily={font} x={cx} y={cy + 1.3} fontSize={m.roleFontSize} fontWeight="bold" fill={fullTime ? pitch.fullTimeLabel : pitch.groupLabel} textAnchor="middle">
                     {marker.badge ?? ''}
                   </SvgText>
@@ -247,17 +273,26 @@ export function Pitch({
             ...formation.slots.map((slot) => ({
               target: { kind: 'slot', slotId: slot.id } as PitchTarget,
               ...slotCenter(slot),
-              label: `Slot ${slot.id}${markers[slot.id] ? `: ${markers[slot.id]!.name}` : ''}`,
+              label: `Slot ${slot.id}${markers[slot.id] ? `: ${markers[slot.id]!.name}` : ''}${impactNote(markers[slot.id])}`,
               marker: markers[slot.id],
             })),
             ...bench.flatMap((marker, i) =>
               marker.id === undefined
                 ? []
-                : [{ target: { kind: 'bench', playerId: marker.id } as PitchTarget, ...benchCenter(i, bench.length), label: s.benchPlayer(marker.name), marker }],
+                : [
+                    {
+                      target: { kind: 'bench', playerId: marker.id } as PitchTarget,
+                      ...benchCenter(i, bench.length),
+                      label: s.benchPlayer(marker.name) + impactNote(marker),
+                      marker,
+                    },
+                  ],
             ),
           ]}
           onPress={onTargetPress}
           onDrop={onDrop}
+          onDragStart={onDragStart}
+          onDragCancel={onDragCancel}
         />
       )}
     </View>
@@ -306,10 +341,14 @@ function PitchTouch({
   targets,
   onPress,
   onDrop,
+  onDragStart,
+  onDragCancel,
 }: {
   targets: TouchTarget[];
   onPress: (target: PitchTarget) => void;
   onDrop?: (from: PitchTarget, to: PitchTarget) => void;
+  onDragStart?: (target: PitchTarget) => void;
+  onDragCancel?: () => void;
 }) {
   const t = useTheme();
   const styles = useStyles();
@@ -321,19 +360,33 @@ function PitchTouch({
   const dropIndex =
     drag && dragged && scale > 0 ? targetAt(targets, dragged.x + drag.dx / scale, dragged.y + drag.dy / scale, drag.index) : undefined;
 
+  const release = (index: number, dx: number, dy: number, moved: boolean) => {
+    lockScroll(false);
+    setDrag(null);
+    const from = targets[index];
+    if (!from) return;
+    if (!moved) return onPress(from.target);
+    const to = scale > 0 ? targetAt(targets, from.x + dx / scale, from.y + dy / scale, index) : undefined;
+    if (to !== undefined) onDrop?.(from.target, targets[to].target);
+    else onDragCancel?.();
+  };
+
   return (
     <View style={styles.layer} onLayout={(e) => setWidth(e.nativeEvent.layout.width)} pointerEvents="box-none">
       {scale > 0 &&
         targets.map((tt, i) => (
           <TouchArea
             key={tt.target.kind === 'slot' ? `s-${tt.target.slotId}` : `b-${tt.target.playerId}`}
-            index={i}
-            targets={targets}
-            scale={scale}
-            onPress={onPress}
-            onDrop={onDrop}
-            lockScroll={lockScroll}
-            setDrag={setDrag}
+            draggable={onDrop !== undefined}
+            onGrab={() => onDrop && lockScroll(true)}
+            onDragStart={() => onDragStart?.(tt.target)}
+            onMove={(dx, dy) => setDrag({ index: i, dx, dy })}
+            onRelease={(dx, dy, moved) => release(i, dx, dy, moved)}
+            onCancel={() => {
+              lockScroll(false);
+              setDrag(null);
+              onDragCancel?.();
+            }}
             style={{
               left: (tt.x - TOUCH_WIDTH / 2) * scale,
               top: (tt.y - TOUCH_ABOVE) * scale,
@@ -371,63 +424,67 @@ function PitchTouch({
   );
 }
 
+/**
+ * One player's touch area, using the responder props directly: they are read when a touch happens, so
+ * the gesture survives the screen re-rendering while the player is dragged.
+ */
 function TouchArea({
-  index,
-  targets,
-  scale,
-  onPress,
-  onDrop,
-  lockScroll,
-  setDrag,
+  draggable,
+  onGrab,
+  onDragStart,
+  onMove,
+  onRelease,
+  onCancel,
   style,
   label,
   highlighted,
 }: {
-  index: number;
-  targets: TouchTarget[];
-  scale: number;
-  onPress: (target: PitchTarget) => void;
-  onDrop?: (from: PitchTarget, to: PitchTarget) => void;
-  lockScroll: (locked: boolean) => void;
-  setDrag: (drag: Drag | null) => void;
+  draggable: boolean;
+  onGrab: () => void;
+  onDragStart: () => void;
+  onMove: (dx: number, dy: number) => void;
+  onRelease: (dx: number, dy: number, moved: boolean) => void;
+  onCancel: () => void;
   style: ViewStyle;
   label: string;
   highlighted: boolean;
 }) {
   const styles = useStyles();
-  // none of these change during a drag, so the responder (and its gesture) lives through it
-  const responder = useMemo(() => {
-    // a touch that moved further than a few points is a drag, otherwise a tap
-    const isDrag = (g: { dx: number; dy: number }) => onDrop !== undefined && Math.hypot(g.dx, g.dy) >= DRAG_SLOP;
-    const end = () => {
-      lockScroll(false);
-      setDrag(null);
-    };
-    return PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      // keep the drag when the screen would like to scroll
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => {
-        if (onDrop) lockScroll(true);
-      },
-      onPanResponderMove: (_, g) => setDrag(isDrag(g) ? { index, dx: g.dx, dy: g.dy } : null),
-      onPanResponderRelease: (_, g) => {
-        const from = targets[index];
-        if (isDrag(g)) {
-          const to = scale > 0 ? targetAt(targets, from.x + g.dx / scale, from.y + g.dy / scale, index) : undefined;
-          if (to !== undefined) onDrop?.(from.target, targets[to].target);
-        } else {
-          onPress(from.target);
-        }
-        end();
-      },
-      onPanResponderTerminate: end,
-    });
-  }, [index, targets, scale, onPress, onDrop, lockScroll, setDrag]);
+  const gesture = useRef({ x: 0, y: 0, dragging: false });
+  const delta = (e: GestureResponderEvent) => ({
+    dx: e.nativeEvent.pageX - gesture.current.x,
+    dy: e.nativeEvent.pageY - gesture.current.y,
+  });
   return (
     <View
-      {...responder.panHandlers}
+      onStartShouldSetResponder={() => true}
+      onMoveShouldSetResponder={() => true}
+      // keep the drag when the screen would like to scroll
+      onResponderTerminationRequest={() => false}
+      onResponderGrant={(e) => {
+        gesture.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, dragging: false };
+        onGrab();
+      }}
+      onResponderMove={(e) => {
+        if (!draggable) return;
+        const { dx, dy } = delta(e);
+        // a touch that moved further than a few points is a drag, otherwise a tap
+        if (!gesture.current.dragging && Math.hypot(dx, dy) < DRAG_SLOP) return;
+        if (!gesture.current.dragging) {
+          gesture.current.dragging = true;
+          onDragStart();
+        }
+        onMove(dx, dy);
+      }}
+      onResponderRelease={(e) => {
+        const { dx, dy } = delta(e);
+        onRelease(dx, dy, gesture.current.dragging);
+        gesture.current.dragging = false;
+      }}
+      onResponderTerminate={() => {
+        gesture.current.dragging = false;
+        onCancel();
+      }}
       accessible
       accessibilityRole="button"
       accessibilityLabel={label}

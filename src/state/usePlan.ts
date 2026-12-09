@@ -42,12 +42,12 @@ function cached({ squad, match, played }: Inputs): PlanResult | undefined {
 /** The plan finished last, shown while a new one is being made. */
 let latest: PlanResult | undefined;
 
-function store({ squad, match, played }: Inputs, result: PlanResult) {
+function store({ squad, match, played }: Inputs, result: PlanResult, remember: boolean) {
   if (!cache.has(squad)) cache.set(squad, new WeakMap());
   const bySquad = cache.get(squad)!;
   if (!bySquad.has(match)) bySquad.set(match, new WeakMap());
   bySquad.get(match)!.set(played, result);
-  latest = result;
+  if (remember) latest = result;
 }
 
 interface Job {
@@ -73,7 +73,7 @@ function setJob({ squad, match, played }: Inputs, job: Job | undefined) {
  * Makes the plan for `inputs` in slices, calling `onDone` when it is cached. Screens asking for the same
  * inputs share one job; it stops when nobody waits for it any more. Returns a function to stop waiting.
  */
-function plan(inputs: Inputs, onDone: () => void): () => void {
+function plan(inputs: Inputs, onDone: () => void, remember = true): () => void {
   const { squad, match, played } = inputs;
   let job = jobFor(inputs);
   if (!job) {
@@ -84,7 +84,7 @@ function plan(inputs: Inputs, onDone: () => void): () => void {
     const formation = getFormation(match.formationId);
     const players = availablePlayers(squad, match);
     const finish = (result: PlanResult) => {
-      store(inputs, result);
+      store(inputs, result, remember);
       setJob(inputs, undefined);
       for (const listener of created.listeners) listener();
     };
@@ -143,7 +143,31 @@ function plan(inputs: Inputs, onDone: () => void): () => void {
  * - the plan is made in slices between renders, so taps respond at once; meanwhile the last plan stays
  *   on screen and `pending` is true.
  */
-export function usePlan(): PlanState {
+/** The coach changed the starting lineup by hand: forced starters or players moved to the bench. */
+export const hasOverrides = (match: MatchState) => Object.keys(match.pinned).length > 0 || (match.benchIds ?? []).length > 0;
+
+/**
+ * The same match without the coach's lineup changes. One object per setup, whatever the changes, so
+ * the plan cache finds it again after every swap instead of planning it anew.
+ */
+const baselines = new Map<string, MatchState>();
+function baselineMatch(match: MatchState): MatchState {
+  const base = { ...match, pinned: {}, benchIds: [] };
+  const key = JSON.stringify(base);
+  const known = baselines.get(key);
+  if (known) return known;
+  if (baselines.size > 20) baselines.clear();
+  baselines.set(key, base);
+  return base;
+}
+
+export function usePlan(opts: { baseline?: boolean } = {}): PlanState & {
+  /**
+   * With `baseline`: the best plan without the coach's lineup changes, to compare with. null when there
+   * are no changes; undefined while it is being made.
+   */
+  baseline?: Plan | null;
+} {
   const squad = useStore((s) => s.squad);
   const match = useStore((s) => s.match);
   const played = useStore((s) => s.played);
@@ -156,7 +180,19 @@ export function usePlan(): PlanState {
   const result = cached(inputs);
   useEffect(() => (cached(inputs) ? undefined : plan(inputs, rerender)), [inputs]);
 
-  if (result) return { ...result, pending: false };
-  if (latest) return { ...latest, pending: true };
-  return { formation: getFormation(inputs.match.formationId), players: availablePlayers(inputs.squad, inputs.match), pending: true };
+  // the best plan without the coach's changes, made after (and not instead of) the plan itself
+  const baseMatch = opts.baseline && hasOverrides(inputs.match) ? baselineMatch(inputs.match) : undefined;
+  const baseInputs = baseMatch && { squad: inputs.squad, match: baseMatch, played: inputs.played };
+  const baseResult = baseInputs ? cached(baseInputs) : undefined;
+  const mainDone = result !== undefined;
+  useEffect(() => {
+    if (!baseMatch || !mainDone) return undefined;
+    const base = { squad: inputs.squad, match: baseMatch, played: inputs.played };
+    return cached(base) ? undefined : plan(base, rerender, false);
+  }, [inputs, baseMatch, mainDone]);
+  const baseline = baseMatch ? baseResult?.plan : null;
+
+  if (result) return { ...result, pending: false, baseline };
+  if (latest) return { ...latest, pending: true, baseline };
+  return { formation: getFormation(inputs.match.formationId), players: availablePlayers(inputs.squad, inputs.match), pending: true, baseline };
 }

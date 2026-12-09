@@ -75,6 +75,8 @@ interface Store {
    */
   arrange: (starts: { slotId: string; playerId: string }[], toBench: string[]) => void;
   clearPins: () => void;
+  /** Drops the lineup changes (forced starters, players moved to the bench), keeping the chosen plan. */
+  clearOverrides: () => void;
   recalculate: () => void;
   setStrictSwaps: (strict: boolean) => void;
   /** After creating or joining a team: use the team's squad and match from now on. */
@@ -230,6 +232,7 @@ export const useStore = create<Store>()(
           };
         }),
       clearPins: () => set((s) => ({ match: { ...s.match, pinned: {}, benchIds: [], seed: 0 } })),
+      clearOverrides: () => set((s) => ({ match: { ...s.match, pinned: {}, benchIds: [] } })),
       recalculate: () => set((s) => ({ match: { ...s.match, seed: (s.match.seed ?? 0) + 1 } })),
       setStrictSwaps: (strictSwaps) => set((s) => ({ match: { ...s.match, strictSwaps, seed: 0 } })),
       connectTeam: (team, squad, match, played, sync = emptySync) =>

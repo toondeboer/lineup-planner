@@ -295,30 +295,53 @@ test('the lineup can be changed by tapping two players or dragging one onto anot
   const { page, errors } = await open('/plan');
   await page.waitForSelector('[aria-label^="Slot ST"]');
   const label = (selector) => page.locator(selector).getAttribute('aria-label');
-  const nameIn = async (slot) => (await label(`[aria-label^="Slot ${slot}:"]`)).split(': ')[1];
+  // "Slot ST: Bram, moved, a bit worse": the name is between ': ' and the first ','
+  const nameIn = async (slot) => (await label(`[aria-label^="Slot ${slot}:"]`)).split(': ')[1].split(',')[0];
+  const holds = (slot, name) =>
+    page.waitForFunction(
+      ([s, n]) => document.querySelector(`[aria-label^="Slot ${s}:"]`)?.getAttribute('aria-label')?.split(': ')[1].split(',')[0] === n,
+      [slot, name],
+    );
 
-  // tap, tap: two starters swap places
+  // tap, tap: the striker and a centre back swap places. Each is only rated for their own position,
+  // so the plan gets worse: red dots, and the position fit says so
   const st = await nameIn('ST');
-  const lw = await nameIn('LW');
+  const cb = await nameIn('CB1');
   await page.click('[aria-label^="Slot ST:"]');
-  await page.click('[aria-label^="Slot LW:"]');
-  await page.getByRole('button', { name: 'Reset to automatic lineup' }).waitFor();
-  await page.waitForFunction(([a]) => document.querySelector('[aria-label^="Slot ST:"]')?.getAttribute('aria-label')?.endsWith(`: ${a}`), [lw]);
-  assert.equal(await nameIn('LW'), st);
+  await page.getByText(`Rings show where ${st} fits.`).waitFor();
+  await page.click('[aria-label^="Slot CB1:"]');
+  await holds('ST', cb);
+  assert.equal(await nameIn('CB1'), st);
+  await page.locator('[aria-label^="Slot ST:"][aria-label$="moved, at a position not suited"]').waitFor();
+  await page.getByText('Your changes make the plan fit less well than the best plan:').waitFor();
+  await page.getByText('Dots: players you moved.').waitFor();
+  assert.equal(await page.getByText('Best plan: every rotation was checked, and no other line-up fits better.').count(), 0);
+  assert.equal(await page.getByText(/ is open$/).count(), 0);
+
+  // swapping them back: no dots, no changes left
+  await page.click('[aria-label^="Slot ST:"]');
+  await page.click('[aria-label^="Slot CB1:"]');
+  await holds('ST', st);
+  await page.getByText('Best plan: every rotation was checked, and no other line-up fits better.').waitFor();
+  assert.equal(await page.locator('[aria-label*="moved"]').count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Reset to automatic lineup' }).count(), 0);
 
   // drag a bench player onto a starter: they swap, and the starter now starts on the bench
   const bench = page.locator('[aria-label^="On the bench: "]').first();
-  const benchName = (await bench.getAttribute('aria-label')).split(': ')[1];
+  const benchName = (await bench.getAttribute('aria-label')).split(': ')[1].split(',')[0];
   const target = await nameIn('RW');
   const from = await bench.boundingBox();
   const to = await page.locator('[aria-label^="Slot RW:"]').boundingBox();
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
   await page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2 - 10, { steps: 3 });
+  await page.getByText(`Rings show where ${benchName} fits.`).waitFor();
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
   await page.mouse.up();
-  await page.waitForFunction(([b]) => document.querySelector('[aria-label^="Slot RW:"]')?.getAttribute('aria-label')?.endsWith(`: ${b}`), [benchName]);
-  await page.locator(`[aria-label="On the bench: ${target}"]`).waitFor();
+  await holds('RW', benchName);
+  await page.locator(`[aria-label^="On the bench: ${target}"]`).waitFor();
+  await page.getByRole('button', { name: 'Back to the best plan' }).click();
+  await holds('RW', target);
   assert.deepEqual(errors, []);
   await page.close();
 });

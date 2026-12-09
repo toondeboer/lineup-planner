@@ -122,6 +122,9 @@ export const nl: Strings = {
     legend:
       'Kleuren en letters tonen de wisselgroepen; de bank laat zien wie daar begint en wanneer die erin komt. Tik op twee spelers om ze te wisselen, of sleep de een op de ander. Een speler die je naar de bank zet, begint daar.',
     whoStartsAt: (position) => `Wie begint op ${position}?`,
+    movedLegend: 'Stippen: spelers die je hebt verplaatst.',
+    fitOf: (name) => `Ringen tonen waar ${name} past.`,
+    fitLegend: { preferred: 'voorkeur', ok: 'prima', emergency: 'noodgeval', unsuited: 'vaag: ongeschikt' },
     swapHint: 'Of tik op een andere speler op het veld of de bank om te wisselen.',
     benchSelected: (name) => `Tik op een speler op het veld om ${name} met die speler te wisselen.`,
     backToAutomatic: 'Terug naar automatisch',
@@ -144,6 +147,13 @@ export const nl: Strings = {
       optimal: 'Beste plan: elke wisselvolgorde is bekeken en geen andere opstelling past beter.',
       notOptimal: 'Beste plan dat in de beschikbare tijd is gevonden. Het is misschien niet het allerbeste.',
       emergencyHint: 'Sommige minuten staan spelers op een noodpositie. Spelers voor meer posities beoordelen op het tabblad Selectie kan helpen.',
+      comparing: 'Je wijzigingen worden vergeleken met het beste plan…',
+      asGood: 'Met je wijzigingen blijft het plan even goed als het beste plan.',
+      worse: 'Met je wijzigingen past het plan minder goed dan het beste plan:',
+      change: (label, before, after) => `${label}: ${before} → ${after} min`,
+      shifts: (before, after) => `Positiewissels bij wissels: ${before} → ${after}`,
+      labels: { preferred: 'Voorkeur', ok: 'Prima', emergency: 'Noodgeval', unsuited: 'Ongeschikt' },
+      backToBest: 'Terug naar het beste plan',
     },
     open: {
       title: (position) => `${position} is open`,
@@ -178,6 +188,8 @@ export const nl: Strings = {
 
   pitch: {
     benchPlayer: (name) => `Op de bank: ${name}`,
+    moved: (impact) => `verplaatst, ${impact}`,
+    impact: { same: 'even goed', small: 'iets minder', big: 'op een noodpositie', severe: 'op een ongeschikte positie' },
     bench: 'Bank',
     offAt: (minute) => `eruit ${minute}'`,
     onAt: (minute) => `erin ${minute}'`,

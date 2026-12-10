@@ -1,5 +1,5 @@
 import { penalty } from './fit';
-import { candidateSizings, fairnessCost, type GroupSizing } from './groups';
+import { candidateSizings, fairnessCost, placesOf, type GroupSizing } from './groups';
 import { MAX_FLEXIBLE_GROUP, PIN_VIOLATION, SHIFT_COST, makePins, solveGroup, type GroupSolution } from './groupSolver';
 import { Assignment } from './hungarian';
 import type { SeasonInput } from './season';
@@ -108,11 +108,18 @@ export function runToEnd<T>(search: Generator<void, T, void>): T {
 interface Unit {
   /** Members; a full-time slot has one. */
   members: number;
-  /** Slots covered: members - 1, or 1 for a full-time slot. */
+  /** Slots covered: members - 1 (or fewer in a rolling group), or 1 for a full-time slot. */
   places: number;
   full: boolean;
-  /** Segment lengths in minutes; member m sits out segment m (a full-time slot has one segment). */
+  /**
+   * Segment lengths in minutes; member m sits out segment m (a full-time slot has one segment). In a
+   * rolling group member m sits out `members - places` segments from segment m on, wrapping around.
+   */
   segments: number[];
+  /** Minutes on the pitch per member. */
+  played: number[];
+  /** Per member: on the bench at kick-off. */
+  benchStart: boolean[];
   /** Column of its first member in the assignment matrix. */
   start: number;
 }
@@ -182,27 +189,32 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
   players.forEach((p, r) => keys.forEach((key, k) => (penK[r * K + k] = penalty(p, key.role))));
 
   // --- units per equally fair sizing ----------------------------------------------------------
-  const sizings = fairestSizings(n, input.maxGroupSize, M);
+  const sizings = fairestSizings(n, slots.length, input.maxGroupSize, M);
 
   // --- players who must play the whole match ----------------------------------------------------
   const room = Math.max(0, ...sizings.map((s) => s.fullTime));
   const wanted = (input.fullTime ?? []).filter((id) => rowOf.has(id));
   const mustPlayFull = new Uint8Array(n);
   if (room > 0) for (const id of wanted.slice(-room)) mustPlayFull[rowOf.get(id)!] = 1;
-  // each rotation group has one player on the bench at kick-off
-  const benchPlaces = Math.min(...sizings.map((s) => s.groupSizes.length));
+  // each rotation group has one player on the bench at kick-off (a rolling group one per resting member)
+  const benchPlaces = Math.min(...sizings.map((s) => s.groupSizes.reduce((a, g, i) => a + g - placesOf(s, i), 0)));
   const mustBench = new Uint8Array(n);
   const benched = (input.bench ?? []).filter((id) => rowOf.has(id) && !mustPlayFull[rowOf.get(id)!]);
   if (benchPlaces > 0) for (const id of benched.slice(-benchPlaces)) mustBench[rowOf.get(id)!] = 1;
   const unitsOf = (sizing: GroupSizing): Unit[] => {
     const units: Unit[] = [];
     let start = 0;
-    for (const g of sizing.groupSizes) {
-      units.push({ members: g, places: g - 1, full: false, segments: segmentLengths(g, M), start });
+    sizing.groupSizes.forEach((g, i) => {
+      const places = placesOf(sizing, i);
+      const segments = segmentLengths(g, M);
+      const rest = (m: number, s: number) => (s - m + g) % g < g - places;
+      const played = Array.from({ length: g }, (_, m) => segments.reduce((a, len, s) => a + (rest(m, s) ? 0 : len), 0));
+      const benchStart = Array.from({ length: g }, (_, m) => rest(m, 0));
+      units.push({ members: g, places, full: false, segments, played, benchStart, start });
       start += g;
-    }
+    });
     for (let i = 0; i < sizing.fullTime; i++) {
-      units.push({ members: 1, places: 1, full: true, segments: [M], start });
+      units.push({ members: 1, places: 1, full: true, segments: [M], played: [M], benchStart: [false], start });
       start += 1;
     }
     return units;
@@ -213,7 +225,7 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
   let likeForLike = true;
   const patternCache = new Map<string, Pattern[]>();
   const patternsFor = (unit: Unit, pick: number[]): Pattern[] => {
-    const cacheKey = `${likeForLike}|${unit.places}|${unit.full}|${pick.join(',')}`;
+    const cacheKey = `${likeForLike}|${unit.members}|${unit.places}|${unit.full}|${pick.join(',')}`;
     let found = patternCache.get(cacheKey);
     if (!found) {
       found = makePatterns(unit, pick, likeForLike);
@@ -274,7 +286,7 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
   const priceSets = [new Float64Array(K), coveragePrices(n, slots.length, keys, penK, M)];
   const relaxedCache = new Map<string, { cols: Float64Array; offset: number }>();
   const relaxedCosts = (unit: Unit, pick: number[], prices: number) => {
-    const cacheKey = `${prices}|${unit.places}|${unit.full}|${pick.join(',')}`;
+    const cacheKey = `${prices}|${unit.members}|${unit.places}|${unit.full}|${pick.join(',')}`;
     let found = relaxedCache.get(cacheKey);
     if (found) return found;
     const lambda = priceSets[prices];
@@ -287,10 +299,10 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
       const pinKey = pinKeyOfRow[r];
       const pinnedHere = pinKey >= 0 && pick.includes(pinKey);
       for (let m = 0; m < unit.members; m++) {
-        const minutes = unit.full ? M : M - unit.segments[m];
+        const minutes = unit.played[m];
         let c = minutes * cheapest;
-        if (pinKey >= 0 && (!pinnedHere || (!unit.full && m === 0))) {
-          // pinned elsewhere, or member 0, who always starts on the bench
+        if (pinKey >= 0 && (!pinnedHere || unit.benchStart[m])) {
+          // pinned elsewhere, or a member who always starts on the bench
           c += PIN_VIOLATION;
         } else if (pinnedHere && !unit.full) {
           // a pinned player plays their slot at least until the first substitution
@@ -298,8 +310,8 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
           c = first * (penK[r * K + pinKey] - lambda[pinKey]) + (minutes - first) * cheapest;
         }
         if (mustPlayFull[r] && !unit.full) c += PIN_VIOLATION;
-        // member 0 of a rotation group is the one on the bench at kick-off
-        if (mustBench[r] && (unit.full || m !== 0)) c += PIN_VIOLATION;
+        // member 0 of a rotation group is the one on the bench at kick-off (in a rolling group, a few more)
+        if (mustBench[r] && !unit.benchStart[m]) c += PIN_VIOLATION;
         cols[m * n + r] = c;
       }
     }
@@ -571,8 +583,8 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
     const { units } = candidate.partition;
     units.forEach((unit, i) => writeFixed(i, unit, candidate.patterns[i]));
     const rules = [
-      (unit: Unit, m: number, r: number) => (season.maxOwed - season.owed[r]) * (unit.full ? M : M - unit.segments[m]),
-      (unit: Unit, m: number, r: number) => (!unit.full && m === 0 ? season.benchStarts[r] : 0),
+      (unit: Unit, m: number, r: number) => (season.maxOwed - season.owed[r]) * unit.played[m],
+      (unit: Unit, m: number, r: number) => (unit.benchStart[m] ? season.benchStarts[r] : 0),
     ];
     const cost = C.slice();
     const next = new Float64Array(n * n);
@@ -609,7 +621,8 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
     if (!strict) {
       for (const group of groups) {
         const g = group.solution.order.length;
-        if (g < 3 || g > MAX_FLEXIBLE_GROUP) continue;
+        // `solveGroup` knows groups with one member resting at a time only
+        if (g < 3 || g > MAX_FLEXIBLE_GROUP || group.slots.length !== g - 1) continue;
         const flexible = solveGroup(group.solution.order, group.slots, group.segments, { pins, strict: false });
         // a player the coach moved to the bench must stay the one who starts there
         const benchedHere = group.solution.order.find((p) => mustBench[rowOf.get(p.id)!]);
@@ -665,19 +678,20 @@ function seasonScore(groups: SolvedGroup[], season: SeasonRows, rowOf: Map<strin
   let minutes = 0;
   let bench = 0;
   for (const { solution, segments } of groups) {
-    const { order } = solution;
-    order.forEach((player, k) => {
+    const { order, assignments } = solution;
+    for (const player of order) {
       const r = rowOf.get(player.id)!;
-      minutes += (season.maxOwed - season.owed[r]) * (order.length === 1 ? M : M - segments[k]);
-      if (order.length > 1 && k === 0) bench += season.benchStarts[r];
-    });
+      const played = segments.reduce((a, len, s) => a + (assignments[s][player.id] ? len : 0), 0);
+      minutes += (season.maxOwed - season.owed[r]) * played;
+      if (!assignments[0][player.id]) bench += season.benchStarts[r];
+    }
   }
   return [minutes, bench];
 }
 
 /** The splits of the squad into rotation groups with the most equal playing time. */
-function fairestSizings(players: number, maxGroupSize: number, matchMinutes: number): GroupSizing[] {
-  const sizings = candidateSizings(players, { maxGroupSize });
+function fairestSizings(players: number, slots: number, maxGroupSize: number, matchMinutes: number): GroupSizing[] {
+  const sizings = candidateSizings(players, { maxGroupSize, slots, matchMinutes });
   const fairest = fairnessCost(sizings[0], matchMinutes);
   return sizings.filter((s) => fairnessCost(s, matchMinutes) <= fairest + 1e-6).slice(0, MAX_SIZINGS);
 }
@@ -696,7 +710,7 @@ function slotPartitions(units: Unit[], available: number[]): number[][][] {
   const out: number[][][] = [];
   const left = [...available];
   const picks: number[][] = [];
-  const sameKind = (a: Unit, b: Unit) => a.places === b.places && a.full === b.full;
+  const sameKind = (a: Unit, b: Unit) => a.members === b.members && a.places === b.places && a.full === b.full;
   const visit = (u: number) => {
     if (u === units.length) {
       out.push(picks.map((p) => [...p]));
@@ -753,6 +767,11 @@ function makePatterns(unit: Unit, pick: number[], strict: boolean): Pattern[] {
   if (unit.full) return [{ seq: [pick[0]], pos: [Int8Array.of(0)], shifts: 0 }];
   const P = unit.places;
   const orders = distinctPermutations(pick);
+  if (unit.members > P + 1) {
+    // a rolling group: like-for-like only
+    const pos = rollingTracks(unit.members, P);
+    return orders.map((seq) => ({ seq, pos, shifts: 0 }));
+  }
   const chains = orders.map((seq): Pattern => ({ seq, pos: chainTracks(P), shifts: 0 }));
   if (strict || P < 2) return chains;
   const rovers: Pattern[] = [];
@@ -786,6 +805,7 @@ function signatureOf(p: Pattern): string {
 // Tracks by place index depend only on the group size (and the utility player), so they are shared.
 const chainCache = new Map<number, Int8Array[]>();
 const roverCache = new Map<string, { pos: Int8Array[]; shifts: number }>();
+const rollingCache = new Map<string, Int8Array[]>();
 
 /**
  * Like-for-like: the player coming on takes the place of the player going off. Member m plays place
@@ -801,6 +821,35 @@ function chainTracks(P: number): Int8Array[] {
       pos.push(track);
     }
     chainCache.set(P, pos);
+  }
+  return pos;
+}
+
+/**
+ * A rolling group of `g` members on `P` places: member m rests for g - P segments from segment m on
+ * (wrapping around to the start), so one member goes off and one comes on at every cut. Whoever comes on
+ * takes the place of whoever goes off; at kick-off the members on the pitch take the places in order.
+ */
+function rollingTracks(g: number, P: number): Int8Array[] {
+  const cacheKey = `${g}|${P}`;
+  let pos = rollingCache.get(cacheKey);
+  if (!pos) {
+    const resting = g - P;
+    const rest = (m: number, s: number) => (s - m + g) % g < resting;
+    pos = Array.from({ length: g }, () => new Int8Array(g).fill(-1));
+    const place = new Int8Array(g).fill(-1);
+    let next = 0;
+    for (let m = 0; m < g; m++) if (!rest(m, 0)) place[m] = next++;
+    for (let s = 0; s < g; s++) {
+      if (s > 0) {
+        // member s starts resting; the member whose rest ended takes their place
+        const on = (s - resting + g) % g;
+        place[on] = place[s];
+        place[s] = -1;
+      }
+      for (let m = 0; m < g; m++) pos[m][s] = place[m];
+    }
+    rollingCache.set(cacheKey, pos);
   }
   return pos;
 }

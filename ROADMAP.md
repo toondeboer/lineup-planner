@@ -3,11 +3,11 @@
 Open work for Bench Logistics, split into product (what coaches get) and technical (how the code holds up).
 Each item has a rough **value** (H/M/L) and **effort** (S/M/L). Tick items off here as they land.
 
-_Last reviewed: 2026-12-09._
+_Last reviewed: 2026-12-10._
 
 ## Where we are
 
-A working, tested MVP for one amateur 11-a-side team with unlimited substitutions:
+A working, tested MVP for one amateur team (5 v 5 to 11 v 11) with unlimited substitutions:
 
 - **Squad**: players rated 0–3 for each of 12 positions, stored on the device (AsyncStorage, or localStorage on web).
 - **Match setup**: availability, saved guests picked per match, 14 formations, choosing keepers
@@ -58,10 +58,13 @@ Still open from the README status table: image sharing on a phone, and everythin
   (and shared with the team). The Stats tab has a sortable table per player (minutes, bench, owed, ratios, goals,
   assists) and the team's results; goalkeepers' minutes don't count for minutes owed. Among
   equally good plans the planner gives the extra minutes to whoever is owed most, then starts on the bench whoever
-  did so least often. Still open: an opponent name per match, and editing a saved match's minutes.
-- [ ] **Configurable match format** (H / M). Match length (e.g. 2 × 35, 4 × 15 quarters) and team size (6v6, 8v8,
-  9v9). Youth football is the largest group of coaches with unlimited substitutions and an equal-minutes rule. The
-  core already takes `matchMinutes`, but `OUTFIELD_SLOTS = 10` is hard-coded (see the technical items).
+  did so least often. Saved matches can be edited (scorers, minutes) with earlier versions and admins in shared
+  teams. Still open: an opponent name per match.
+- [x] **Configurable match format** (H / M). Team sizes 5 v 5 to 11 v 11 with 3–4 formations each, halves or
+  quarters of 5 to 60 minutes (at most 120 in all), breaks named after the quarter, and stats per full match
+  instead of per 90. Squads with more than twice as many outfield players as places rotate in rolling groups
+  (several rest at once, each part at least 5 minutes). Still open: substitutions that land on quarter breaks when a group's even split doesn't
+  (a group of 3 in 4 × 15 swaps at 20' and 40'), and more formations on request.
 - [x] **Dutch translation** (H / S–M). App, share message and errors in English and Dutch, with a language
   setting. Next: more languages (add a file in `src/i18n/` and to `supportedLocales` in app.config.ts).
 - [ ] **Time-line view** (M / M). A row per player showing their positions over 90 minutes (Gantt-style), plus a
@@ -131,9 +134,8 @@ Still open from the README status table: image sharing on a phone, and everythin
 
 - [ ] **Lint and format** (M / S). ESLint is set up (`npm run lint`, in CI) with the design-system rules. Still
   open: add Prettier and run it in CI.
-- [ ] **Remove hard-coded 11-a-side** (H / M; required for match formats). `OUTFIELD_SLOTS = 10` is used in
-  `groups.ts`, `summary.ts` and `generate.ts`. Derive it from the formation instead, add formations per team size,
-  and parameterise the group sizing (`2 * OUTFIELD_SLOTS` limit).
+- [x] **Remove hard-coded 11-a-side**. The outfield places come from the formation (`slots` in the group
+  sizing); `OUTFIELD_SLOTS = 10` is only the default.
 - [ ] **Split `generate.ts`** (M / S). The search moved to `solver.ts`; `generate.ts` still holds goalkeeper choice,
   validation and plan assembly with derived stats. Move the stats to `planStats.ts` (minutes, fit, warnings).
 - [ ] **Split the Plan screen** (M / S). The pitch markers are shared now (`pitchMarkers` in `src/ui/Pitch.tsx`,
@@ -193,5 +195,5 @@ Still open from the README status table: image sharing on a phone, and everythin
 1. Lint, and time the planner on a real phone (the "equal" rotation first).
 2. ~~Backup and restore, plus persistence migrations~~ (done).
 3. ~~After-the-match confirmation and season minutes~~ (done; no live match mode).
-4. Configurable match format (with the 11-a-side generalisation) and Dutch translation (widens the audience).
+4. ~~Configurable match format and Dutch translation~~ (done). Next: per-player constraints.
 5. Multiple teams and a store release.

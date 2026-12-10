@@ -34,6 +34,40 @@ export interface MatchState {
   seasonStart: string;
   /** Players the coach moved to the bench at kick-off. Older saves and teams may lack it. */
   benchIds: string[];
+  /** 2 halves or 4 quarters. Older saves and teams may lack it (then 2). */
+  periods: number;
+  /** Minutes per half or quarter. Older saves and teams may lack it (then 45). */
+  periodMinutes: number;
+}
+
+/** A match is played in halves or in quarters. */
+export const PERIOD_COUNTS = [2, 4] as const;
+
+/** Shortest half or quarter, and the longest match, in minutes. */
+export const PERIOD_LIMITS = { minMinutes: 5, maxMatchMinutes: 120 } as const;
+
+/** Whether this is a match format the app plans for. */
+export function validFormat(periods: unknown, periodMinutes: unknown): boolean {
+  return (
+    PERIOD_COUNTS.includes(periods as 2 | 4) &&
+    typeof periodMinutes === 'number' &&
+    Number.isInteger(periodMinutes) &&
+    periodMinutes >= PERIOD_LIMITS.minMinutes &&
+    (periods as number) * periodMinutes <= PERIOD_LIMITS.maxMatchMinutes
+  );
+}
+
+/** Halves or quarters and their length; 2 × 45 for older saves and teams without a format. */
+export function matchFormat(match: Partial<Pick<MatchState, 'periods' | 'periodMinutes'>>): { periods: number; periodMinutes: number } {
+  return validFormat(match.periods, match.periodMinutes)
+    ? { periods: match.periods!, periodMinutes: match.periodMinutes! }
+    : { periods: emptyMatch.periods, periodMinutes: emptyMatch.periodMinutes };
+}
+
+/** The whole match, in minutes. */
+export function matchLength(match: Partial<Pick<MatchState, 'periods' | 'periodMinutes'>>): number {
+  const { periods, periodMinutes } = matchFormat(match);
+  return periods * periodMinutes;
 }
 
 export const emptyMatch: MatchState = {
@@ -49,6 +83,8 @@ export const emptyMatch: MatchState = {
   fullTimeIds: [],
   seasonStart: '',
   benchIds: [],
+  periods: 2,
+  periodMinutes: 45,
 };
 
 /** Removes a player from the match (availability, guests, keeper choice, pins and temporary ratings). */

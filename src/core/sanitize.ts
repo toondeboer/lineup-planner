@@ -1,5 +1,5 @@
-import { FORMATIONS } from './formations';
-import { emptyMatch, type MatchState } from './match';
+import { ALL_FORMATIONS } from './formations';
+import { emptyMatch, validFormat, type MatchState } from './match';
 import type { Goal, PlayedMatch, PlayedMinutes } from './season';
 import { ROLES, type Player, type Rating, type Role } from './types';
 
@@ -61,7 +61,7 @@ export function cleanPlayers(v: unknown): Player[] {
 export function cleanMatch(v: unknown): MatchState {
   const m = isObject(v) ? v : {};
   const formationId =
-    typeof m.formationId === 'string' && FORMATIONS.some((f) => f.id === m.formationId) ? m.formationId : emptyMatch.formationId;
+    typeof m.formationId === 'string' && ALL_FORMATIONS.some((f) => f.id === m.formationId) ? m.formationId : emptyMatch.formationId;
   const pinned: Record<string, string> = {};
   if (isObject(m.pinned)) {
     for (const [slot, id] of Object.entries(m.pinned)) if (typeof id === 'string' && id !== '') pinned[slot] = id;
@@ -86,6 +86,9 @@ export function cleanMatch(v: unknown): MatchState {
     fullTimeIds: cleanIds(m.fullTimeIds),
     seasonStart: typeof m.seasonStart === 'string' && DATE.test(m.seasonStart) ? m.seasonStart : '',
     benchIds: cleanIds(m.benchIds),
+    ...(validFormat(m.periods, m.periodMinutes)
+      ? { periods: m.periods as number, periodMinutes: m.periodMinutes as number }
+      : { periods: emptyMatch.periods, periodMinutes: emptyMatch.periodMinutes }),
   };
 }
 

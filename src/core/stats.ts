@@ -15,13 +15,16 @@ export const STAT_KEYS = [
   'goalsPerMatch',
   'assistsPerMatch',
   'involvement',
-  'goalsPer90',
-  'assistsPer90',
-  'involvementPer90',
+  'goalsPerFull',
+  'assistsPerFull',
+  'involvementPerFull',
 ] as const;
 
-/** Per 90 minutes played: what a player adds in a full match's worth of their time on the pitch. */
-const per90 = (n: number, t: SeasonTotals) => (t.played > 0 ? (90 * n) / t.played : 0);
+/**
+ * Per full match on the pitch: what a player adds in a whole match's worth of their minutes (per 90 minutes
+ * in 2 × 45, per 60 in 2 × 30), so it works for every match length.
+ */
+const perFull = (n: number, t: SeasonTotals) => (t.fullMatches > 0 ? n / t.fullMatches : 0);
 const perMatch = (n: number, t: SeasonTotals) => (t.matches > 0 ? n / t.matches : 0);
 
 export type StatKey = (typeof STAT_KEYS)[number];
@@ -55,17 +58,17 @@ export function statValue(key: StatKey, t: SeasonTotals): number {
       return perMatch(t.assists, t);
     case 'involvement':
       return perMatch(t.goals + t.assists, t);
-    case 'goalsPer90':
-      return per90(t.goals, t);
-    case 'assistsPer90':
-      return per90(t.assists, t);
-    case 'involvementPer90':
-      return per90(t.goals + t.assists, t);
+    case 'goalsPerFull':
+      return perFull(t.goals, t);
+    case 'assistsPerFull':
+      return perFull(t.assists, t);
+    case 'involvementPerFull':
+      return perFull(t.goals + t.assists, t);
   }
 }
 
-/** Columns with fractions: goals and assists per match or per 90 minutes. */
-const RATIOS: readonly StatKey[] = ['goalsPerMatch', 'assistsPerMatch', 'involvement', 'goalsPer90', 'assistsPer90', 'involvementPer90'];
+/** Columns with fractions: goals and assists per match or per full match. */
+const RATIOS: readonly StatKey[] = ['goalsPerMatch', 'assistsPerMatch', 'involvement', 'goalsPerFull', 'assistsPerFull', 'involvementPerFull'];
 
 /** A column's value as shown: whole numbers, a sign for minutes owed, two decimals for goal ratios. */
 export function formatStat(key: StatKey, value: number): string {

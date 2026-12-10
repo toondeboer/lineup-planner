@@ -82,4 +82,15 @@ describe('cleanMatch', () => {
   it('fills a missing match', () => {
     expect(cleanMatch(undefined)).toEqual(emptyMatch);
   });
+
+  it('keeps a smaller format, and falls back to 2 × 45 for a format the app does not plan for', () => {
+    const youth = { ...emptyMatch, formationId: '8-331', periods: 4, periodMinutes: 15 };
+    expect(cleanMatch(youth)).toEqual(youth);
+    for (const [periods, periodMinutes] of [[3, 20], [4, 31], [2, 4], [2, 30.5], [2, '30']]) {
+      expect(cleanMatch({ ...youth, periods, periodMinutes })).toMatchObject({ periods: 2, periodMinutes: 45, formationId: '8-331' });
+    }
+    // an older save without a format
+    const { periods: _p, periodMinutes: _m, ...old } = emptyMatch;
+    expect(cleanMatch(old)).toMatchObject({ periods: 2, periodMinutes: 45 });
+  });
 });

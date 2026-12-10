@@ -10,6 +10,7 @@ import {
   type Comparison,
   slotLabel,
   substitutionMoments,
+  teamSize,
   type Formation,
   type Plan,
   type Player,
@@ -227,7 +228,11 @@ function Substitutions({ moments }: { moments: SubstitutionMoment[] }) {
       {moments.map((moment) => (
         <View key={moment.minute} style={styles.moment}>
           <Text variant="bodyStrong" tabular header>
-            {moment.halfTime ? s.halfTime(moment.minute) : moment.label}
+            {moment.halfTime
+              ? s.halfTime(moment.minute)
+              : moment.quarterBreak
+                ? s.quarterBreak(moment.quarterBreak, moment.minute)
+                : moment.label}
           </Text>
           {moment.changes.map((c, i) => (
             <View key={i} style={styles.change}>
@@ -300,8 +305,8 @@ export default function PlanScreen() {
           <Muted>
             {pending
               ? t.making
-              : players.length < 11
-                ? t.selectAtLeast(players.length)
+              : players.length < teamSize(formation)
+                ? t.selectAtLeast(teamSize(formation), players.length)
                 : error
                   ? t.failed(error)
                   : ''}

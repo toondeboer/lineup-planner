@@ -1,6 +1,6 @@
 import { useIsFocused } from 'expo-router';
 import { useEffect, useReducer, useState } from 'react';
-import { getFormation, planSearch, seasonInput, seasonTotals, type Formation, type PlayedMatch, type Plan, type Player } from '../core';
+import { matchFormation, matchLength, planSearch, seasonInput, seasonTotals, type Formation, type PlayedMatch, type Plan, type Player } from '../core';
 import { availablePlayers, useStore, type MatchState } from './store';
 
 export interface PlanResult {
@@ -81,7 +81,7 @@ function plan(inputs: Inputs, onDone: () => void, remember = true): () => void {
     job = created;
     setJob(inputs, created);
 
-    const formation = getFormation(match.formationId);
+    const formation = matchFormation(match.formationId);
     const players = availablePlayers(squad, match);
     const finish = (result: PlanResult) => {
       store(inputs, result, remember);
@@ -96,6 +96,8 @@ function plan(inputs: Inputs, onDone: () => void, remember = true): () => void {
         goalkeeperIds: match.goalkeeperIds.length ? match.goalkeeperIds : undefined,
         pinned: match.pinned,
         strictSwaps: match.strictSwaps,
+        matchMinutes: matchLength(match),
+        periods: match.periods,
         fullTimeIds: match.fullTimeIds ?? [],
         benchIds: match.benchIds ?? [],
         season: seasonInput(seasonTotals(played, match.seasonStart ?? '')),
@@ -194,5 +196,5 @@ export function usePlan(opts: { baseline?: boolean } = {}): PlanState & {
 
   if (result) return { ...result, pending: false, baseline };
   if (latest) return { ...latest, pending: true, baseline };
-  return { formation: getFormation(inputs.match.formationId), players: availablePlayers(inputs.squad, inputs.match), pending: true, baseline };
+  return { formation: matchFormation(inputs.match.formationId), players: availablePlayers(inputs.squad, inputs.match), pending: true, baseline };
 }

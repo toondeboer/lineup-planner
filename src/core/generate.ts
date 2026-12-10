@@ -1,6 +1,6 @@
 import { rating } from './fit';
 import { planGoalkeepers } from './goalkeepers';
-import { OUTFIELD_SLOTS, DEFAULT_MAX_GROUP_SIZE } from './groups';
+import { DEFAULT_MAX_GROUP_SIZE } from './groups';
 import { MAX_SOLVABLE_GROUP } from './groupSolver';
 import type { Plan, PlanGroup, PlanWarning, PositionChange, Substitution } from './plan';
 import { lineupAt, slotGoalkeeper } from './plan';
@@ -16,6 +16,8 @@ export interface PlanInput {
   /** Explicit goalkeepers (one, or two who play a half each). Chosen automatically if omitted. */
   goalkeeperIds?: string[];
   matchMinutes?: number;
+  /** 2 halves (the default) or 4 quarters: only names the breaks between them. */
+  periods?: number;
   maxGroupSize?: number;
   /**
    * Manual override: slot id -> player id who must start in that slot (partial or a full
@@ -77,8 +79,8 @@ export function* planSearch(input: PlanInput): Generator<void, Plan, void> {
   const { formation, players } = input;
   const gkSlotId = slotGoalkeeper(formation);
   const outfieldSlots = formation.slots.filter((s) => s.id !== gkSlotId);
-  if (outfieldSlots.length !== OUTFIELD_SLOTS) {
-    throw new Error(`Formation ${formation.id} must have ${OUTFIELD_SLOTS} outfield slots`);
+  if (outfieldSlots.length < 1 || outfieldSlots.length !== formation.slots.length - 1) {
+    throw new Error(`Formation ${formation.id} must have one goalkeeper and at least one outfield slot`);
   }
   if (new Set(players.map((p) => p.id)).size !== players.length) {
     throw new Error('Player ids must be unique');
@@ -164,12 +166,14 @@ function buildPlan(
     groups.push({ id: `G${index + 1}`, slotIds, memberIds: order.map((p) => p.id), windows });
     for (const [playerId, slot] of Object.entries(assignments[0])) starting[slot.id] = playerId;
     if (g === 1) return;
-    startingBench.push(order[0].id);
-    for (let k = 1; k < g; k++) {
+    // on the bench at kick-off: one member, or several in a rolling group
+    for (const p of order) if (!assignments[0][p.id]) startingBench.push(p.id);
+    // at every cut one member goes off and one comes on
+    for (let k = 1; k < assignments.length; k++) {
       const before = assignments[k - 1];
       const after = assignments[k];
-      const on = order[k - 1];
-      const off = order[k];
+      const on = order.find((p) => after[p.id] && !before[p.id])!;
+      const off = order.find((p) => before[p.id] && !after[p.id])!;
       const moves: PositionChange[] = [];
       for (const [playerId, slot] of Object.entries(after)) {
         if (playerId !== on.id && before[playerId] && before[playerId].id !== slot.id) {
@@ -203,6 +207,7 @@ function buildPlan(
   const plan: Plan = {
     formationId: formation.id,
     matchMinutes,
+    periods: input.periods ?? 2,
     goalkeepers,
     groups,
     starting,

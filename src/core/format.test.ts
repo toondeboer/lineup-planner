@@ -13,6 +13,28 @@ const players: Player[] = [
   })),
 ];
 
+describe('quarters', () => {
+  it('names the breaks after the first and third quarter, and half-time', () => {
+    const formation = getFormation('8-331');
+    const squad = players.slice(0, 10);
+    // 9 outfield players for 7 places: two groups of 4 swap at 15', 30' and 45' in 4 × 15
+    const plan = generatePlan({ formation, players: squad, matchMinutes: 60, periods: 4 });
+    const moments = substitutionMoments(plan, squad);
+    const at = (minute: number) => moments.find((m) => m.minute === minute);
+    expect(at(30)).toMatchObject({ halfTime: true, quarterBreak: 0 });
+    expect(at(15)).toMatchObject({ halfTime: false, quarterBreak: 1, label: 'After Q1' });
+    expect(at(45)).toMatchObject({ quarterBreak: 3 });
+    const text = formatShareMessage(plan, squad, formation.name);
+    expect(text).toContain("*After Q1 (15')*");
+    expect(text).toContain("*Half-time (30')*");
+  });
+
+  it('has no quarter breaks in halves', () => {
+    const plan = generatePlan({ formation: getFormation('8-331'), players: players.slice(0, 12), matchMinutes: 60 });
+    expect(substitutionMoments(plan, players).every((m) => m.quarterBreak === 0)).toBe(true);
+  });
+});
+
 describe('share message', () => {
   const formation = getFormation('433');
   const plan = generatePlan({ formation, players });

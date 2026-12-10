@@ -44,6 +44,8 @@ export interface PlanWarning {
 export interface Plan {
   formationId: string;
   matchMinutes: number;
+  /** 2 halves or 4 quarters (2 when missing). */
+  periods?: number;
   goalkeepers: GoalkeeperStint[];
   groups: PlanGroup[];
   /** Slot id -> player id at kick-off, including the goalkeeper slot. */

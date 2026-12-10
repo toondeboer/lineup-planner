@@ -26,12 +26,20 @@ export function shareLabel(groupSize: number, text: RotationText = ENGLISH_ROTAT
   return SHARES[groupSize] ?? `${groupSize - 1}/${groupSize}`;
 }
 
-/** Human-readable description of how a squad of `players` (goalkeepers included) will rotate. */
-export function describeRotation(players: number, keepers = 1, text: RotationText = ENGLISH_ROTATION_TEXT): string {
+/**
+ * Human-readable description of how a squad of `players` (goalkeepers included) will rotate, with `slots`
+ * outfield places on the pitch (10 in 11-a-side).
+ */
+export function describeRotation(
+  players: number,
+  keepers = 1,
+  text: RotationText = ENGLISH_ROTATION_TEXT,
+  slots = OUTFIELD_SLOTS,
+): string {
   const outfield = players - keepers;
-  if (outfield < OUTFIELD_SLOTS) return text.needAtLeast(OUTFIELD_SLOTS + keepers, players);
-  if (outfield > 2 * OUTFIELD_SLOTS) return text.tooMany(2 * OUTFIELD_SLOTS + keepers);
-  const { groupSizes, fullTime } = planGroupSizes(outfield);
+  if (outfield < slots) return text.needAtLeast(slots + keepers, players);
+  if (outfield > 2 * slots) return text.tooMany(2 * slots + keepers);
+  const { groupSizes, fullTime } = planGroupSizes(outfield, { slots });
   if (groupSizes.length === 0) return text.noSubstitutes;
   const parts: string[] = [];
   for (const size of [...new Set(groupSizes)]) {

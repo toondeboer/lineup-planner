@@ -45,6 +45,8 @@ export interface SubstitutionMoment {
   /** "22'", or "Half-time" at half-time. */
   label: string;
   halfTime: boolean;
+  /** At the break after this quarter (1 or 3; half-time counts as `halfTime`); 0 otherwise. */
+  quarterBreak: number;
   changes: MomentChange[];
   shifts: MomentShift[];
 }
@@ -56,12 +58,25 @@ export function substitutionMoments(plan: Plan, players: Player[]): Substitution
   const groupOf = (playerId: string) => rotationGroupOf(plan, { playerId });
   const label = (slotId: string) => slotLabel(formation, slotId);
   const halfTime = Math.floor(plan.matchMinutes / 2);
+  const quarterBreak = (minute: number) => {
+    if (plan.periods !== 4 || minute === halfTime) return 0;
+    const quarter = (minute * 4) / plan.matchMinutes;
+    return Number.isInteger(quarter) && quarter > 0 && quarter < 4 ? quarter : 0;
+  };
 
   const moments: SubstitutionMoment[] = [];
   for (const sub of plan.substitutions) {
     let moment = moments.find((m) => m.minute === sub.minute);
     if (!moment) {
-      moment = { minute: sub.minute, label: sub.minute === halfTime ? 'Half-time' : `${sub.minute}'`, halfTime: sub.minute === halfTime, changes: [], shifts: [] };
+      const quarter = quarterBreak(sub.minute);
+      moment = {
+        minute: sub.minute,
+        label: sub.minute === halfTime ? 'Half-time' : quarter ? `After Q${quarter}` : `${sub.minute}'`,
+        halfTime: sub.minute === halfTime,
+        quarterBreak: quarter,
+        changes: [],
+        shifts: [],
+      };
       moments.push(moment);
     }
     moment.changes.push({
@@ -86,6 +101,8 @@ export interface ShareMessageText {
   noSubstitutions: string;
   substitutions: string;
   halfTime: (minute: number) => string;
+  /** The break after quarter 1 or 3. */
+  quarterBreak: (quarter: number, minute: number) => string;
   /** A substitute taking the position of the player going off. */
   onFor: (on: string, off: string, position: string) => string;
   /** A substitute coming on in a different position than the player going off (teammates shift). */
@@ -99,6 +116,7 @@ export const ENGLISH_SHARE_TEXT: ShareMessageText = {
   noSubstitutions: 'No substitutions.',
   substitutions: 'Substitutions',
   halfTime: (minute) => `Half-time (${minute}')`,
+  quarterBreak: (quarter, minute) => `After Q${quarter} (${minute}')`,
   onFor: (on, off, position) => `🟢 ${on} on for 🔴 ${off} (${position})`,
   onAtFor: (on, position, off, offPosition) => `🟢 ${on} on (${position}) for 🔴 ${off} (${offPosition})`,
   shift: (name, from, to) => `↔️ ${name}: ${from} → ${to}`,
@@ -123,7 +141,12 @@ export function formatShareMessage(
   } else {
     lines.push('', `*${text.substitutions}*`);
     for (const moment of moments) {
-      lines.push('', `*${moment.halfTime ? text.halfTime(moment.minute) : moment.label}*`);
+      const heading = moment.halfTime
+        ? text.halfTime(moment.minute)
+        : moment.quarterBreak
+          ? text.quarterBreak(moment.quarterBreak, moment.minute)
+          : moment.label;
+      lines.push('', `*${heading}*`);
       for (const c of moment.changes) {
         lines.push(
           c.position === c.offPosition

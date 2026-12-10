@@ -161,10 +161,13 @@ describe('seasonTotals', () => {
     expect(statValue('goalsPerMatch', t.a)).toBe(0.5);
     expect(statValue('assistsPerMatch', t.a)).toBe(0.25);
     expect(statValue('involvement', t.a)).toBe(0.75);
-    expect(statValue('goalsPer90', t.a)).toBe(0.5);
-    expect(statValue('involvementPer90', t.a)).toBe(0.75);
-    expect(formatStat('goalsPer90', statValue('goalsPer90', t.b))).toBe('0.25');
-    expect(statValue('goalsPer90', { ...t.a, played: 0 })).toBe(0);
+    expect(statValue('goalsPerFull', t.a)).toBe(0.5);
+    expect(statValue('involvementPerFull', t.a)).toBe(0.75);
+    expect(formatStat('goalsPerFull', statValue('goalsPerFull', t.b))).toBe('0.25');
+    expect(statValue('goalsPerFull', { ...t.a, fullMatches: 0 })).toBe(0);
+    // per full match also works for shorter matches: 1 goal in 30 of 60 minutes is 2 per full match
+    const short = seasonTotals([{ id: 's', date: '2026-10-01', matchMinutes: 60, players: { a: { played: 30, bench: 30, benchStart: true } }, goals: [{ scorerId: 'a', assistId: null }] }]);
+    expect(statValue('goalsPerFull', short.a)).toBe(2);
   });
 
   it('sorts the table by any column, ties by name', () => {

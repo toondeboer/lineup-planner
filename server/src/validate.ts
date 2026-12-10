@@ -1,4 +1,4 @@
-import { emptyMatch, type MatchState } from '../../src/core/match';
+import { emptyMatch, PERIOD_COUNTS, PERIOD_LIMITS, type MatchState } from '../../src/core/match';
 import { MAX_GOALS } from '../../src/core/sanitize';
 import type { Goal, PlayedMatch, PlayedMinutes } from '../../src/core/season';
 import { ROLES, type Player, type Rating, type Role } from '../../src/core/types';
@@ -130,6 +130,16 @@ const MATCH_FIELDS: { [K in keyof MatchState]: (v: unknown) => MatchState[K] } =
     if (v !== '' && (typeof v !== 'string' || !DATE.test(v))) throw new InvalidError('seasonStart');
     return v;
   },
+  periods: (v) => {
+    if (!PERIOD_COUNTS.includes(v as 2 | 4)) throw new InvalidError('periods');
+    return v as number;
+  },
+  periodMinutes: (v) => {
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < PERIOD_LIMITS.minMinutes || v > PERIOD_LIMITS.maxMatchMinutes / 2) {
+      throw new InvalidError('periodMinutes');
+    }
+    return v;
+  },
   tempRatings: (v) => {
     const entries = Object.entries(object(v, 'tempRatings'));
     if (entries.length > LIMITS.tempRatings) throw new InvalidError('tempRatings');
@@ -147,6 +157,9 @@ export function matchFields(v: unknown): Partial<MatchState> {
     out[key] = check(value);
   }
   if (Object.keys(out).length === 0) throw new InvalidError('match');
+  if (typeof out.periods === 'number' && typeof out.periodMinutes === 'number' && out.periods * out.periodMinutes > PERIOD_LIMITS.maxMatchMinutes) {
+    throw new InvalidError('periodMinutes');
+  }
   return out as Partial<MatchState>;
 }
 

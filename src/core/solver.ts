@@ -182,7 +182,7 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
   players.forEach((p, r) => keys.forEach((key, k) => (penK[r * K + k] = penalty(p, key.role))));
 
   // --- units per equally fair sizing ----------------------------------------------------------
-  const sizings = fairestSizings(n, input.maxGroupSize, M);
+  const sizings = fairestSizings(n, slots.length, input.maxGroupSize, M);
 
   // --- players who must play the whole match ----------------------------------------------------
   const room = Math.max(0, ...sizings.map((s) => s.fullTime));
@@ -676,8 +676,8 @@ function seasonScore(groups: SolvedGroup[], season: SeasonRows, rowOf: Map<strin
 }
 
 /** The splits of the squad into rotation groups with the most equal playing time. */
-function fairestSizings(players: number, maxGroupSize: number, matchMinutes: number): GroupSizing[] {
-  const sizings = candidateSizings(players, { maxGroupSize });
+function fairestSizings(players: number, slots: number, maxGroupSize: number, matchMinutes: number): GroupSizing[] {
+  const sizings = candidateSizings(players, { maxGroupSize, slots });
   const fairest = fairnessCost(sizings[0], matchMinutes);
   return sizings.filter((s) => fairnessCost(s, matchMinutes) <= fairest + 1e-6).slice(0, MAX_SIZINGS);
 }

@@ -6,12 +6,18 @@ occasional guests (saved once, picked per match). Targets web, iOS and Android f
 
 ## How the rotation works
 
-- 11-a-side, 2 × 45 minutes. The goalkeeper is fixed and not part of the rotation
-  (two keepers play a half each), so 10 outfield places rotate.
+- Any team size from 5 v 5 to 11 v 11, in 2 halves or 4 quarters (Match tab → Match format; 11 v 11 and
+  2 × 45 by default). The formation sets the team size: 11-a-side formations keep their ids (`433`), smaller
+  ones start with the size (`8-331`, see `SMALL_SIDED_FORMATIONS` in `src/core/formations.ts`). The goalkeeper is
+  fixed and not part of the rotation (two keepers play a half each), so in 11 v 11 10 outfield places rotate
+  (4 in 5 v 5).
+- The examples below are for 11 v 11 and 2 × 45; the same rules hold for every size and length. In quarters,
+  substitutions at the end of a quarter are named after it ("After Q1 · 15'").
 - Outfield players are bundled into groups of 3 or 4 (sometimes 2, or up to 6 for small squads).
   A group of size `g` covers `g - 1` places, so one member is always on the bench and everyone
   plays `(g - 1) / g` of the match: ½, ⅔, ¾ (or 4/5, 5/6 for small squads).
-- With N outfield players there are N − 10 groups. Mixed sizes are fine (14 players = 4+4+3+3).
+- With N outfield players and P outfield places there are N − P groups, so at most 2P outfield players.
+  Mixed sizes are fine (14 players = 4+4+3+3).
 - Substitutions happen at even fractions of the match, rounded down: groups of 4 swap at
   22', 45', 67'; groups of 3 at 30', 60'; groups of 2 at half-time; groups of 6 every 15'.
 
@@ -106,7 +112,8 @@ balances always add up to 0.
 The **Stats** tab (`src/app/(tabs)/stats.tsx`) shows the results (won, drawn, lost, goals) and a table per player
 that sorts by any column (tap a header; again to reverse): matches, minutes, bench minutes, minutes owed, % of
 available minutes on the pitch, minutes per match, bench starts, minutes in goal, goals, assists, and goals,
-assists and both per match and per 90 minutes played (`src/core/stats.ts`). Columns are as wide as their
+assists and both per match and per full match on the pitch (`src/core/stats.ts`: a player's minutes divided by
+each match's length, added up, so it means per 90 minutes in 2 × 45 and per 60 in 4 × 15). Columns are as wide as their
 header, so no label is cut off. **Start a new season** moves the start to today; earlier matches are
 kept but stop counting.
 

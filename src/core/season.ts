@@ -146,6 +146,8 @@ export interface SeasonTotals {
   owed: number;
   goals: number;
   assists: number;
+  /** Their minutes on the pitch in full matches: the minutes of each match divided by its length, added up. */
+  fullMatches: number;
 }
 
 /** The team's results. */
@@ -190,12 +192,13 @@ export function seasonTotals(history: PlayedMatch[], since = ''): Record<string,
     const pitch = outfield.reduce((sum, [, m]) => sum + m.played, 0);
     const available = outfield.reduce((sum, [, m]) => sum + m.played + m.bench, 0);
     const total = (id: string) =>
-      (totals[id] ??= { matches: 0, played: 0, bench: 0, benchStarts: 0, keeperMinutes: 0, owed: 0, goals: 0, assists: 0 });
+      (totals[id] ??= { matches: 0, played: 0, bench: 0, benchStarts: 0, keeperMinutes: 0, owed: 0, goals: 0, assists: 0, fullMatches: 0 });
     for (const [id, m] of entries) {
       const t = total(id);
       t.matches++;
       t.played += m.played;
       t.bench += m.bench;
+      t.fullMatches += m.played / match.matchMinutes;
       if (m.keeper) {
         t.keeperMinutes += m.played;
         continue;

@@ -323,6 +323,19 @@ describe('played matches', () => {
     expect((await t.call('PATCH', '/match', { token: a.token, body: { seasonStart: '' } })).status).toBe(200);
   });
 
+  it('keeps the match format, and refuses formats the app does not plan for', async () => {
+    const t = await setup();
+    const a = await createTeam(t);
+    const patch = (body: object) => t.call('PATCH', '/match', { token: a.token, body });
+    expect((await patch({ formationId: '8-331', periods: 4, periodMinutes: 15 })).status).toBe(200);
+    expect((await teamOf(t, a.token)).match).toMatchObject({ formationId: '8-331', periods: 4, periodMinutes: 15 });
+    expect(await patch({ periods: 3 })).toEqual({ status: 400, body: { error: 'invalid_periods' } });
+    expect(await patch({ periodMinutes: 4 })).toEqual({ status: 400, body: { error: 'invalid_periodMinutes' } });
+    expect(await patch({ periodMinutes: 61 })).toEqual({ status: 400, body: { error: 'invalid_periodMinutes' } });
+    expect(await patch({ periods: 4, periodMinutes: 31 })).toEqual({ status: 400, body: { error: 'invalid_periodMinutes' } });
+    expect((await patch({ periods: 2, periodMinutes: 60 })).status).toBe(200);
+  });
+
   it.each([
     [{ ...played('2026-09-06'), date: '6 Sept' }],
     [{ ...played('2026-09-06'), matchMinutes: 0 }],

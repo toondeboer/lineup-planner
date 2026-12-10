@@ -4,8 +4,12 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import {
   demoSquad,
   emptyMatch,
-  getFormation,
+  formationsFor,
+  matchFormation,
+  PERIOD_LIMITS,
   slotGoalkeeper,
+  teamSize,
+  validFormat,
   restoreSquad,
   sortPlayed,
   withTempRatings,
@@ -72,6 +76,10 @@ interface Store {
   /** Matches before `date` (YYYY-MM-DD) stop counting for season fairness. '' counts every match. */
   setSeasonStart: (date: string) => void;
   setFormation: (id: string) => void;
+  /** Plays with this many players on the pitch: picks that size's first formation unless it already fits. */
+  setTeamSize: (size: number) => void;
+  /** Halves or quarters, and their length in minutes (kept within the limits). */
+  setFormat: (periods: number, periodMinutes: number) => void;
   toggleGoalkeeper: (id: string) => void;
   pin: (slotId: string, playerId: string | undefined) => void;
   /**
@@ -198,6 +206,17 @@ export const useStore = create<Store>()(
       deletePlayed: (id) => set((s) => ({ played: s.played.filter((m) => m.id !== id) })),
       setSeasonStart: (seasonStart) => set((s) => ({ match: { ...s.match, seasonStart } })),
       setFormation: (formationId) => set((s) => ({ match: { ...s.match, formationId, pinned: {} } })),
+      setTeamSize: (size) =>
+        set((s) => {
+          if (teamSize(matchFormation(s.match.formationId)) === size) return s;
+          const first = formationsFor(size)[0];
+          return first ? { match: { ...s.match, formationId: first.id, pinned: {}, seed: 0 } } : s;
+        }),
+      setFormat: (periods, periodMinutes) =>
+        set((s) => {
+          const minutes = Math.max(PERIOD_LIMITS.minMinutes, Math.min(Math.round(periodMinutes), Math.floor(PERIOD_LIMITS.maxMatchMinutes / periods)));
+          return validFormat(periods, minutes) ? { match: { ...s.match, periods, periodMinutes: minutes, seed: 0 } } : s;
+        }),
       toggleGoalkeeper: (id) =>
         set((s) => {
           const has = s.match.goalkeeperIds.includes(id);
@@ -225,7 +244,7 @@ export const useStore = create<Store>()(
           for (const { slotId, playerId } of starts) pinned[slotId] = playerId;
           const benchIds = [...(s.match.benchIds ?? []).filter((id) => !moved.has(id)), ...toBench];
           // whoever leaves goal is no longer a chosen keeper; a new keeper is pinned in goal
-          const gkSlot = slotGoalkeeper(getFormation(s.match.formationId));
+          const gkSlot = slotGoalkeeper(matchFormation(s.match.formationId));
           const outOfGoal = (id: string) => moved.has(id) && pinned[gkSlot] !== id;
           return {
             match: {

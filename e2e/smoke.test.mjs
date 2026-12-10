@@ -372,3 +372,29 @@ test('the lineup can be changed by tapping two players or dragging one onto anot
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('8 v 8 in quarters: the format card, formations for the size, and breaks named after the quarters', async () => {
+  // a keeper and 9 outfield players
+  const ten = { ...saved, state: { ...saved.state, match: { ...saved.state.match, availableIds: squad.slice(0, 10).map((p) => p.id) } } };
+  const { page, errors } = await open('/match', ten);
+  await page.getByText('Need at least 11 players (have 10).').waitFor();
+  await page.getByRole('button', { name: '8 v 8' }).click();
+  // only 8 v 8 formations, the first one chosen
+  await page.getByRole('button', { name: '3-3-1' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '4-3-3' }).count(), 0);
+  await page.getByText('2 rotation groups: 2 × 4 (¾), 1 full match.').waitFor();
+  await page.getByRole('button', { name: '4 quarters' }).click();
+  await page.getByText('4 × 25 min · 100 min').waitFor();
+  await page.getByRole('button', { name: 'Shorter' }).click();
+  await page.getByRole('button', { name: 'Shorter' }).click();
+  await page.getByText('4 × 15 min · 60 min').waitFor();
+
+  await page.getByRole('tab', { name: 'Plan' }).click();
+  await page.waitForSelector('[aria-label^="Slot GK"]');
+  assert.equal(await page.locator('[aria-label^="Slot "]').count(), 8);
+  await page.getByText("After Q1 · 15'").waitFor();
+  await page.getByText("Half-time · 30'").waitFor();
+  await page.getByText("After Q3 · 45'").waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});

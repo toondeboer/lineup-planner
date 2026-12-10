@@ -1,6 +1,6 @@
 import { rating } from './fit';
 import { planGoalkeepers } from './goalkeepers';
-import { OUTFIELD_SLOTS, DEFAULT_MAX_GROUP_SIZE } from './groups';
+import { DEFAULT_MAX_GROUP_SIZE } from './groups';
 import { MAX_SOLVABLE_GROUP } from './groupSolver';
 import type { Plan, PlanGroup, PlanWarning, PositionChange, Substitution } from './plan';
 import { lineupAt, slotGoalkeeper } from './plan';
@@ -16,6 +16,8 @@ export interface PlanInput {
   /** Explicit goalkeepers (one, or two who play a half each). Chosen automatically if omitted. */
   goalkeeperIds?: string[];
   matchMinutes?: number;
+  /** 2 halves (the default) or 4 quarters: only names the breaks between them. */
+  periods?: number;
   maxGroupSize?: number;
   /**
    * Manual override: slot id -> player id who must start in that slot (partial or a full
@@ -77,8 +79,8 @@ export function* planSearch(input: PlanInput): Generator<void, Plan, void> {
   const { formation, players } = input;
   const gkSlotId = slotGoalkeeper(formation);
   const outfieldSlots = formation.slots.filter((s) => s.id !== gkSlotId);
-  if (outfieldSlots.length !== OUTFIELD_SLOTS) {
-    throw new Error(`Formation ${formation.id} must have ${OUTFIELD_SLOTS} outfield slots`);
+  if (outfieldSlots.length < 1 || outfieldSlots.length !== formation.slots.length - 1) {
+    throw new Error(`Formation ${formation.id} must have one goalkeeper and at least one outfield slot`);
   }
   if (new Set(players.map((p) => p.id)).size !== players.length) {
     throw new Error('Player ids must be unique');
@@ -203,6 +205,7 @@ function buildPlan(
   const plan: Plan = {
     formationId: formation.id,
     matchMinutes,
+    periods: input.periods ?? 2,
     goalkeepers,
     groups,
     starting,

@@ -14,4 +14,10 @@ describe('describeRotation', () => {
     expect(describeRotation(5)).toMatch(/at least 11/);
     expect(describeRotation(30)).toMatch(/Too many/);
   });
+  it('counts the places of smaller team sizes', () => {
+    // 6 v 6: 5 outfield places
+    expect(describeRotation(5, 1, undefined, 5)).toBe('Need at least 6 players (have 5).');
+    expect(describeRotation(8, 1, undefined, 5)).toBe('2 rotation groups: 1 × 4 (¾), 1 × 3 (⅔).');
+    expect(describeRotation(12, 1, undefined, 5)).toBe('Too many players: at most 11 can rotate.');
+  });
 });

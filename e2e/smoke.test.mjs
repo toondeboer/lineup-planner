@@ -413,3 +413,25 @@ test('10 players at 5 v 5: more than twice the places, so several rest at once',
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('a player who arrives at half-time: set on the Match tab, on the bench at kick-off, on at 45', async () => {
+  const { page, errors } = await open('/match');
+  await page.getByText('Late, early or limited').waitFor();
+  // Sven's chips: who is playing, limits, goalkeeper
+  await page.getByRole('button', { name: 'Sven', exact: true }).nth(1).click();
+  await page.getByRole('heading', { name: 'Arrives late' }).waitFor();
+  await page.getByRole('button', { name: 'Half-time' }).first().click();
+  await page.getByText("Arrives at 45'").waitFor();
+  // a late arriver can't start
+  await page.getByText('A player who arrives late can’t start.').waitFor();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: "Sven · from 45'" }).waitFor();
+
+  await page.getByRole('tab', { name: 'Plan' }).click();
+  await page.waitForSelector('[aria-label^="Slot GK"]');
+  const bench = await page.locator('[aria-label^="Bench at kick-off: "]').getAttribute('aria-label');
+  assert.ok(bench.includes('Sven'), bench);
+  await page.getByText(/Sven comes on/).first().waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});

@@ -43,9 +43,10 @@ Still open from the README status table: image sharing on a phone, and everythin
   at all, someone leaving injured or sent off, someone who didn't play) and lets the coach correct any player.
   Deliberately **not** planned: a live match mode (clock, alerts) or re-planning during the match; the app stays a
   before-and-after tool.
-- [ ] **Per-player constraints** (H / M): "plays the whole match", "max N minutes" (fitness, back from injury),
-  "arrives at 30'", "not on the bench at kick-off". It extends `PlanInput`; the group sizing must handle
-  players with fixed minutes.
+- [x] **Per-player constraints** (H / M): arrives at 30', leaves at 60', at most N minutes, starts (Match tab →
+  "Late, early or limited"). A limited player plays one stretch of at most a fair share and doesn't count for
+  minutes owed. "Plays the whole match" was already there. Still open: arriving late *and* leaving early (a
+  stretch in the middle), and limits for goalkeepers.
 - [x] **Backup and restore** (H / S). Settings → Backup saves the squad as a JSON file and restores it (adds and
   updates, never removes). Still open: a share link instead of a file, and a reminder to back up a squad that
   isn't in a shared team.
@@ -195,5 +196,5 @@ Still open from the README status table: image sharing on a phone, and everythin
 1. Lint, and time the planner on a real phone (the "equal" rotation first).
 2. ~~Backup and restore, plus persistence migrations~~ (done).
 3. ~~After-the-match confirmation and season minutes~~ (done; no live match mode).
-4. ~~Configurable match format and Dutch translation~~ (done). Next: per-player constraints.
+4. ~~Configurable match format and Dutch translation~~ (done). ~~Per-player constraints~~ (done).
 5. Multiple teams and a store release.

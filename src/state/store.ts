@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import {
+  cleanLimit,
   demoSquad,
   emptyMatch,
   formationsFor,
@@ -17,6 +18,7 @@ import {
   type MatchState,
   type PlayedMatch,
   type Player,
+  type PlayerLimit,
   type Rating,
   type Role,
 } from '../core';
@@ -58,13 +60,20 @@ interface Store {
   /** Lets the planner choose who plays the whole match again. */
   clearFullTime: () => void;
   /**
+   * Sets (or with undefined clears) a player's limit for this match. Drops what no longer fits: a late
+   * arriver can't start, one who leaves early can't start on the bench, and neither plays the whole match.
+   */
+  setLimit: (playerId: string, limit: PlayerLimit | undefined) => void;
+  /** Whether the player must not be on the bench at kick-off. */
+  setStarts: (playerId: string, starts: boolean) => void;
+  /**
    * Puts the players from a backup into the squad (see `restoreSquad`): nobody is removed, and new
    * players are available for the match. Returns how many were added and updated.
    */
   restoreBackup: (players: Player[]) => { added: number; updated: number };
   /**
    * Saves how a match went, and clears what was only for that match (forced starters, the whole-match
-   * choice, temporary ratings, another plan). Availability, formation and keepers stay for next week.
+   * choice, temporary ratings, limits, another plan). Availability, formation and keepers stay for next week.
    */
   savePlayed: (match: PlayedMatch) => void;
   /**
@@ -132,7 +141,17 @@ export const useStore = create<Store>()(
           return {
             squad,
             // keep the match settings (formation, swaps); start from a clean lineup
-            match: { ...s.match, availableIds: squad.map((p) => p.id), goalkeeperIds: [], pinned: {}, seed: 0, tempRatings: {}, fullTimeIds: [] },
+            match: {
+              ...s.match,
+              availableIds: squad.map((p) => p.id),
+              goalkeeperIds: [],
+              pinned: {},
+              seed: 0,
+              tempRatings: {},
+              fullTimeIds: [],
+              limits: {},
+              startIds: [],
+            },
           };
         }),
       removeDemoSquad: () =>
@@ -189,6 +208,38 @@ export const useStore = create<Store>()(
           return { match: { ...s.match, fullTimeIds } };
         }),
       clearFullTime: () => set((s) => ({ match: { ...s.match, fullTimeIds: [] } })),
+      setLimit: (playerId, limit) =>
+        set((s) => {
+          const clean = limit && cleanLimit(limit);
+          const limits = { ...(s.match.limits ?? {}) };
+          if (clean) limits[playerId] = clean;
+          else delete limits[playerId];
+          const others = (ids: string[] | undefined, drop: boolean) => (drop ? (ids ?? []).filter((id) => id !== playerId) : (ids ?? []));
+          const late = clean?.arrive !== undefined;
+          return {
+            match: {
+              ...s.match,
+              limits,
+              fullTimeIds: others(s.match.fullTimeIds, !!clean),
+              startIds: others(s.match.startIds, late),
+              benchIds: others(s.match.benchIds, clean?.leave !== undefined),
+              pinned: late ? Object.fromEntries(Object.entries(s.match.pinned).filter(([, id]) => id !== playerId)) : s.match.pinned,
+              seed: 0,
+            },
+          };
+        }),
+      setStarts: (playerId, starts) =>
+        set((s) => {
+          const startIds = (s.match.startIds ?? []).filter((id) => id !== playerId);
+          return {
+            match: {
+              ...s.match,
+              startIds: starts ? [...startIds, playerId] : startIds,
+              benchIds: starts ? (s.match.benchIds ?? []).filter((id) => id !== playerId) : (s.match.benchIds ?? []),
+              seed: 0,
+            },
+          };
+        }),
       restoreBackup: (players) => {
         const s = get();
         const { squad, added, updated } = restoreSquad(s.squad, players);
@@ -200,7 +251,7 @@ export const useStore = create<Store>()(
       savePlayed: (record) =>
         set((s) => ({
           played: sortPlayed([...s.played.filter((m) => m.id !== record.id), record]),
-          match: { ...s.match, pinned: {}, benchIds: [], seed: 0, fullTimeIds: [], tempRatings: {} },
+          match: { ...s.match, pinned: {}, benchIds: [], seed: 0, fullTimeIds: [], tempRatings: {}, limits: {}, startIds: [] },
         })),
       updatePlayed: (record) => set((s) => ({ played: sortPlayed([...s.played.filter((m) => m.id !== record.id), record]) })),
       deletePlayed: (id) => set((s) => ({ played: s.played.filter((m) => m.id !== id) })),
@@ -253,6 +304,7 @@ export const useStore = create<Store>()(
               benchIds,
               goalkeeperIds: s.match.goalkeeperIds.filter((id) => !outOfGoal(id)),
               fullTimeIds: (s.match.fullTimeIds ?? []).filter((id) => !toBench.includes(id)),
+              startIds: (s.match.startIds ?? []).filter((id) => !toBench.includes(id)),
             },
           };
         }),

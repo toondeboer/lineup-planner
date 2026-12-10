@@ -2,6 +2,7 @@ import { penalty } from './fit';
 import { candidateSizings, fairnessCost, placesOf, type GroupSizing } from './groups';
 import { MAX_FLEXIBLE_GROUP, PIN_VIOLATION, SHIFT_COST, makePins, solveGroup, type GroupSolution } from './groupSolver';
 import { Assignment } from './hungarian';
+import { limitCap, limitedSplits, limitSides, type LimitedPlayer, type LimitedSplit, type PlayerLimit } from './limits';
 import type { SeasonInput } from './season';
 import type { Player, Slot } from './types';
 import { segmentBounds } from './windows';
@@ -50,6 +51,13 @@ export interface LineupInput {
    * places count, the last ones in the list first.
    */
   bench?: string[];
+  /** Players who must not be on the bench at kick-off. Only as many as there are places count, the last ones first. */
+  start?: string[];
+  /**
+   * Players who arrive late, leave early or play at most so long, by id (see `PlayerLimit`). Each plays one
+   * stretch of at most a fair share. Limits the squad can't cover are ignored (`limitsIgnored`).
+   */
+  limits?: Record<string, PlayerLimit>;
   /**
    * The season so far. Among the plans that are equally good on the pitch, prefer the one that gives
    * the most minutes to whoever is owed most, and after that puts those who started on the bench least
@@ -79,6 +87,8 @@ export interface LineupResult {
   alternatives: number;
   /** Players who play the whole match in at least one of the equally good plans found. */
   fullTimeOptions: string[];
+  /** The limits couldn't be planned (too few substitutes), so the plan ignores them. */
+  limitsIgnored: boolean;
 }
 
 /** Equally good plans kept for "show another plan". */
@@ -120,6 +130,10 @@ interface Unit {
   played: number[];
   /** Per member: on the bench at kick-off. */
   benchStart: boolean[];
+  /** Per member: the row of the limited player who must take that place, or -1. */
+  fixed: Int32Array;
+  /** Units of the same kind play the same: members, places, segments and fixed players. */
+  kind: string;
   /** Column of its first member in the assignment matrix. */
   start: number;
 }
@@ -188,44 +202,93 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
   const penK = new Float64Array(n * K);
   players.forEach((p, r) => keys.forEach((key, k) => (penK[r * K + k] = penalty(p, key.role))));
 
-  // --- units per equally fair sizing ----------------------------------------------------------
-  const sizings = fairestSizings(n, slots.length, input.maxGroupSize, M);
+  // --- players who must play the whole match, start on the bench, or start --------------------------
+  const listed = (ids: string[] | undefined) => (ids ?? []).filter((id) => rowOf.has(id));
+  const startSet = new Set(listed(input.start));
+  const benchSet = new Set(listed(input.bench));
 
-  // --- players who must play the whole match ----------------------------------------------------
-  const room = Math.max(0, ...sizings.map((s) => s.fullTime));
-  const wanted = (input.fullTime ?? []).filter((id) => rowOf.has(id));
-  const mustPlayFull = new Uint8Array(n);
-  if (room > 0) for (const id of wanted.slice(-room)) mustPlayFull[rowOf.get(id)!] = 1;
-  // each rotation group has one player on the bench at kick-off (a rolling group one per resting member)
-  const benchPlaces = Math.min(...sizings.map((s) => s.groupSizes.reduce((a, g, i) => a + g - placesOf(s, i), 0)));
-  const mustBench = new Uint8Array(n);
-  const benched = (input.bench ?? []).filter((id) => rowOf.has(id) && !mustPlayFull[rowOf.get(id)!]);
-  if (benchPlaces > 0) for (const id of benched.slice(-benchPlaces)) mustBench[rowOf.get(id)!] = 1;
-  const unitsOf = (sizing: GroupSizing): Unit[] => {
+  // --- limited players: arrive late, leave early, or play at most so long ---------------------------
+  let limitedRows: number[] = [];
+  const limitedPlayers: LimitedPlayer[] = [];
+  for (const [r, player] of players.entries()) {
+    const limit = input.limits?.[player.id];
+    if (!limit) continue;
+    let sides = limitSides(limit);
+    // a pinned starter or one who must start plays the start; one moved to the bench plays the end
+    if (pinKeyOfRow[r] >= 0 || startSet.has(player.id)) sides = sides.filter((side) => side === 'start');
+    else if (benchSet.has(player.id)) sides = sides.filter((side) => side === 'end');
+    if (sides.length === 0) sides = limitSides(limit);
+    limitedRows.push(r);
+    limitedPlayers.push({ cap: limitCap(limit, M), sides });
+  }
+
+  const unitOf = (g: number, places: number, segments: number[], start: number, fixed?: Int32Array): Unit => {
+    const rest = (m: number, s: number) => (s - m + g) % g < g - places;
+    const played = Array.from({ length: g }, (_, m) => segments.reduce((a, len, s) => a + (rest(m, s) ? 0 : len), 0));
+    const benchStart = Array.from({ length: g }, (_, m) => rest(m, 0));
+    const fixedRows = fixed ?? new Int32Array(g).fill(-1);
+    const kind = `${g}|${places}|${segments.join(',')}|${fixedRows.join(',')}`;
+    return { members: g, places, full: false, segments, played, benchStart, fixed: fixedRows, kind, start };
+  };
+  const unitsOf = (sizing: GroupSizing, first = 0): Unit[] => {
     const units: Unit[] = [];
-    let start = 0;
+    let start = first;
     sizing.groupSizes.forEach((g, i) => {
-      const places = placesOf(sizing, i);
-      const segments = segmentLengths(g, M);
-      const rest = (m: number, s: number) => (s - m + g) % g < g - places;
-      const played = Array.from({ length: g }, (_, m) => segments.reduce((a, len, s) => a + (rest(m, s) ? 0 : len), 0));
-      const benchStart = Array.from({ length: g }, (_, m) => rest(m, 0));
-      units.push({ members: g, places, full: false, segments, played, benchStart, start });
+      units.push(unitOf(g, placesOf(sizing, i), segmentLengths(g, M), start));
       start += g;
     });
     for (let i = 0; i < sizing.fullTime; i++) {
-      units.push({ members: 1, places: 1, full: true, segments: [M], played: [M], benchStart: [false], start });
+      units.push({ members: 1, places: 1, full: true, segments: [M], played: [M], benchStart: [false], fixed: Int32Array.of(-1), kind: 'full', start });
       start += 1;
     }
     return units;
   };
+  const limitedUnits = (split: LimitedSplit): Unit[] => {
+    const units: Unit[] = [];
+    let start = 0;
+    for (const group of split.groups) {
+      const fixed = new Int32Array(group.size).fill(-1);
+      if (group.end !== undefined) fixed[0] = limitedRows[group.end];
+      if (group.start !== undefined) fixed[group.size - 1] = limitedRows[group.start];
+      units.push(unitOf(group.size, group.size - 1, group.segments, start, fixed));
+      start += group.size;
+    }
+    return split.rest ? [...units, ...unitsOf(split.rest, start)] : units;
+  };
+
+  // --- units per equally fair split -------------------------------------------------------------
+  let unitLists: Unit[][] = [];
+  let limitsIgnored = false;
+  if (limitedRows.length > 0) {
+    const splits = limitedSplits(n - limitedRows.length, slots.length, limitedPlayers, { maxGroupSize: input.maxGroupSize, matchMinutes: M });
+    unitLists = splits.filter((split) => split.key[0] === splits[0].key[0]).slice(0, MAX_SIZINGS).map(limitedUnits);
+    if (unitLists.length === 0) {
+      limitsIgnored = true;
+      limitedRows = [];
+    }
+  }
+  if (unitLists.length === 0) unitLists = fairestSizings(n, slots.length, input.maxGroupSize, M).map((s) => unitsOf(s));
+  const isLimited = new Uint8Array(n);
+  for (const r of limitedRows) isLimited[r] = 1;
+
+  const room = Math.max(0, ...unitLists.map((units) => units.filter((u) => u.full).length));
+  const wanted = listed(input.fullTime).filter((id) => !isLimited[rowOf.get(id)!]);
+  const mustPlayFull = new Uint8Array(n);
+  if (room > 0) for (const id of wanted.slice(-room)) mustPlayFull[rowOf.get(id)!] = 1;
+  // each rotation group has one player on the bench at kick-off (a rolling group one per resting member)
+  const benchPlaces = Math.min(...unitLists.map((units) => units.reduce((a, u) => a + u.benchStart.filter(Boolean).length, 0)));
+  const mustBench = new Uint8Array(n);
+  const benched = [...benchSet].filter((id) => !mustPlayFull[rowOf.get(id)!]);
+  if (benchPlaces > 0) for (const id of benched.slice(-benchPlaces)) mustBench[rowOf.get(id)!] = 1;
+  const mustStart = new Uint8Array(n);
+  for (const id of [...startSet].filter((id) => !mustBench[rowOf.get(id)!]).slice(-slots.length)) mustStart[rowOf.get(id)!] = 1;
 
   // --- cost columns ---------------------------------------------------------------------------
   // Like-for-like plans are searched first, and are a strong start for the search that allows shifts.
   let likeForLike = true;
   const patternCache = new Map<string, Pattern[]>();
   const patternsFor = (unit: Unit, pick: number[]): Pattern[] => {
-    const cacheKey = `${likeForLike}|${unit.members}|${unit.places}|${unit.full}|${pick.join(',')}`;
+    const cacheKey = `${likeForLike}|${unit.kind}|${pick.join(',')}`;
     let found = patternCache.get(cacheKey);
     if (!found) {
       found = makePatterns(unit, pick, likeForLike);
@@ -263,6 +326,7 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
       if (pinnedStart >= 0 && pinnedStart !== r) c += PIN_VIOLATION;
       if (mustPlayFull[r] && onPitch < M) c += PIN_VIOLATION;
       if (mustBench[r] && startKey >= 0) c += PIN_VIOLATION;
+      if (mustStart[r] && startKey < 0) c += PIN_VIOLATION;
       col[r] = c;
     }
     columns.push(col);
@@ -286,7 +350,7 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
   const priceSets = [new Float64Array(K), coveragePrices(n, slots.length, keys, penK, M)];
   const relaxedCache = new Map<string, { cols: Float64Array; offset: number }>();
   const relaxedCosts = (unit: Unit, pick: number[], prices: number) => {
-    const cacheKey = `${prices}|${unit.members}|${unit.places}|${unit.full}|${pick.join(',')}`;
+    const cacheKey = `${prices}|${unit.kind}|${pick.join(',')}`;
     let found = relaxedCache.get(cacheKey);
     if (found) return found;
     const lambda = priceSets[prices];
@@ -312,6 +376,7 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
         if (mustPlayFull[r] && !unit.full) c += PIN_VIOLATION;
         // member 0 of a rotation group is the one on the bench at kick-off (in a rolling group, a few more)
         if (mustBench[r] && !unit.benchStart[m]) c += PIN_VIOLATION;
+        if (mustStart[r] && unit.benchStart[m]) c += PIN_VIOLATION;
         cols[m * n + r] = c;
       }
     }
@@ -331,10 +396,21 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
   let calls = 0;
   /** Constant part of the cost of each unit as written into `C`. */
   const offsets = new Float64Array(n);
+  /** A limited player takes their own place in their group, and only they take it. */
+  const markFixed = (unit: Unit, m: number) => {
+    const col = unit.start + m;
+    const row = unit.fixed[m];
+    if (row >= 0) {
+      for (let r = 0; r < n; r++) if (r !== row) C[r * n + col] += PIN_VIOLATION;
+    } else {
+      for (const r of limitedRows) C[r * n + col] += PIN_VIOLATION;
+    }
+  };
   const writeCols = (unit: Unit, cols: Float64Array) => {
     for (let m = 0; m < unit.members; m++) {
       const col = unit.start + m;
       for (let r = 0; r < n; r++) C[r * n + col] = cols[m * n + r];
+      markFixed(unit, m);
     }
   };
   const writeFixed = (i: number, unit: Unit, pattern: Pattern) => {
@@ -343,6 +419,7 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
       const col = unit.start + m;
       const values = columns[ids[m]];
       for (let r = 0; r < n; r++) C[r * n + col] = values[r];
+      markFixed(unit, m);
     }
     offsets[i] = pattern.shifts * SHIFT_COST;
   };
@@ -386,8 +463,7 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
 
   // --- partitions, best bound first -----------------------------------------------------------
   const partitions: Partition[] = [];
-  for (const sizing of sizings) {
-    const units = unitsOf(sizing);
+  for (const units of unitLists) {
     for (const picks of slotPartitions(units, keys.map((k) => k.slots.length))) {
       partitions.push({ units, picks, bound: 0, prices: 0, id: partitions.length });
     }
@@ -623,6 +699,8 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
         const g = group.solution.order.length;
         // `solveGroup` knows groups with one member resting at a time only
         if (g < 3 || g > MAX_FLEXIBLE_GROUP || group.slots.length !== g - 1) continue;
+        // nor where limited players play: it could move them
+        if (group.solution.order.some((p) => isLimited[rowOf.get(p.id)!])) continue;
         const flexible = solveGroup(group.solution.order, group.slots, group.segments, { pins, strict: false });
         // a player the coach moved to the bench must stay the one who starts there
         const benchedHere = group.solution.order.find((p) => mustBench[rowOf.get(p.id)!]);
@@ -651,7 +729,7 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
   const fullTimeOptions = [
     ...new Set(finalists.flatMap((p) => p.groups.filter((g) => g.solution.order.length === 1).map((g) => g.solution.order[0].id))),
   ];
-  return { groups: pick.groups, cost: pick.cost, optimal: !timedOut, alternatives: finalists.length, fullTimeOptions };
+  return { groups: pick.groups, cost: pick.cost, optimal: !timedOut, alternatives: finalists.length, fullTimeOptions, limitsIgnored };
 }
 
 /** Cost of a pair the next season rule may not use: more than any season cost can add up to. */
@@ -710,7 +788,7 @@ function slotPartitions(units: Unit[], available: number[]): number[][][] {
   const out: number[][][] = [];
   const left = [...available];
   const picks: number[][] = [];
-  const sameKind = (a: Unit, b: Unit) => a.members === b.members && a.places === b.places && a.full === b.full;
+  const sameKind = (a: Unit, b: Unit) => a.kind === b.kind;
   const visit = (u: number) => {
     if (u === units.length) {
       out.push(picks.map((p) => [...p]));

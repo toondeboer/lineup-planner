@@ -1,4 +1,5 @@
 import type { GoalkeeperStint } from './goalkeepers';
+import type { PlayerLimit } from './limits';
 import type { Formation } from './types';
 
 export interface PlanGroup {
@@ -68,6 +69,10 @@ export interface Plan {
    * has no room for a full-match player). Choosing one of them keeps the plan as good.
    */
   fullTimeOptions: string[];
+  /** The outfield players' limits the plan keeps to (arrive late, leave early, at most so long). */
+  limits?: Record<string, PlayerLimit>;
+  /** Too few substitutes to plan the players' limits, so the plan leaves them out. */
+  limitsIgnored?: boolean;
 }
 
 /** Slot id -> player id on the pitch at the given minute (substitutions at that minute applied). */

@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import {
   chooseGoalkeepers,
+  cleanLimit,
   describeRotation,
   formationsFor,
   matchFormation,
@@ -39,6 +40,17 @@ export default function MatchScreen() {
   const { periods, periodMinutes } = matchFormat(match);
   // steps of 5 minutes, landing on multiples of 5 (4 × 12 becomes 4 × 15 with "longer")
   const step = (by: 1 | -1) => setFormat(periods, by > 0 ? Math.floor(periodMinutes / 5) * 5 + 5 : Math.ceil(periodMinutes / 5) * 5 - 5);
+  // what a player's limit chip says: "Sam · from 30' · max 40'"
+  const limitLabel = (id: string, name: string) => {
+    const limit = cleanLimit(match.limits?.[id], periods * periodMinutes);
+    const parts = [
+      ...(limit?.arrive !== undefined ? [t.limitFrom(limit.arrive)] : []),
+      ...(limit?.leave !== undefined ? [t.limitUntil(limit.leave)] : []),
+      ...(limit?.max !== undefined ? [t.limitMax(limit.max)] : []),
+      ...((match.startIds ?? []).includes(id) ? [t.limitStarts] : []),
+    ];
+    return { label: [name, ...parts].join(' · '), limited: parts.length > 0 };
+  };
   const tempRatings = Object.entries(match.tempRatings ?? {}).flatMap(([playerId, ratings]) =>
     Object.entries(ratings).map(([role, rating]) => ({ playerId, role: role as Role, rating: rating as Rating })),
   );
@@ -77,6 +89,21 @@ export default function MatchScreen() {
         )}
         <Button label={t.addGuest} kind="secondary" onPress={() => router.push(`/player/${newId()}?guest=1`)} />
       </Card>
+
+      {players.length > 0 && (
+        <Card>
+          <Heading>{t.limits}</Heading>
+          <Muted>{t.limitsHint}</Muted>
+          <Row>
+            {players
+              .filter((p) => !keepers.includes(p.id))
+              .map((p) => {
+                const { label, limited } = limitLabel(p.id, p.name);
+                return <Chip key={p.id} label={label} selected={limited} onPress={() => router.push(`/limit/${p.id}`)} />;
+              })}
+          </Row>
+        </Card>
+      )}
 
       {tempRatings.length > 0 && (
         <Card>

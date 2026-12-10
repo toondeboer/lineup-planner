@@ -52,6 +52,8 @@ describe('cleanMatch', () => {
       strictSwaps: true,
       tempRatings: { b: { GK: 1 as const } },
       fullTimeIds: ['b'],
+      limits: { a: { arrive: 30 }, b: { leave: 60, max: 40 } },
+      startIds: ['a'],
     };
     expect(cleanMatch(match)).toEqual(match);
   });
@@ -68,6 +70,8 @@ describe('cleanMatch', () => {
       rotation: 'random',
       tempRatings: { a: { CB: 9 }, b: { ST: 2 } },
       fullTimeIds: null,
+      limits: { a: { arrive: 'soon' }, b: { max: 20, extra: 1 } },
+      startIds: 'a',
       fromTheFuture: true,
     };
     expect(cleanMatch(damaged)).toEqual({
@@ -76,6 +80,7 @@ describe('cleanMatch', () => {
       goalkeeperIds: ['a', 'b'],
       pinned: { CB: 'p' },
       tempRatings: { b: { ST: 2 } },
+      limits: { b: { max: 20 } },
     });
   });
 

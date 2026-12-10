@@ -336,6 +336,26 @@ describe('played matches', () => {
     expect((await patch({ periods: 2, periodMinutes: 60 })).status).toBe(200);
   });
 
+  it('keeps player limits and starters, and refuses limits it does not know', async () => {
+    const t = await setup();
+    const a = await createTeam(t);
+    const patch = (body: object) => t.call('PATCH', '/match', { token: a.token, body });
+    const limits = { p1: { arrive: 30 }, p2: { leave: 60, max: 40 } };
+    expect((await patch({ limits, startIds: ['p3'] })).status).toBe(200);
+    expect((await teamOf(t, a.token)).match).toMatchObject({ limits, startIds: ['p3'] });
+    for (const bad of [{ p1: { arrive: 30, leave: 60 } }, { p1: { max: 2 } }, { p1: { max: 30, later: 1 } }, { p1: 30 }, []]) {
+      expect(await patch({ limits: bad })).toEqual({ status: 400, body: { error: 'invalid_limits' } });
+    }
+    expect(await patch({ startIds: 'p3' })).toEqual({ status: 400, body: { error: 'invalid_startIds' } });
+    // a played match remembers who had a limit
+    const res = await t.call('PUT', '/played/m9', {
+      token: a.token,
+      body: { id: 'm9', date: '2026-09-06', matchMinutes: 90, players: { p1: { played: 45, bench: 15, benchStart: false, limited: true } } },
+    });
+    expect(res.status).toBe(200);
+    expect((await teamOf(t, a.token)).played?.find((m: { id: string }) => m.id === 'm9')?.players.p1.limited).toBe(true);
+  });
+
   it.each([
     [{ ...played('2026-09-06'), date: '6 Sept' }],
     [{ ...played('2026-09-06'), matchMinutes: 0 }],

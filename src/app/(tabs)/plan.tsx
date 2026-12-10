@@ -21,7 +21,7 @@ import { makeStyles, useTheme } from '../../design';
 import { useSeasonTotals } from '../../state/season';
 import { useStore } from '../../state/store';
 import { hasOverrides, usePlan } from '../../state/usePlan';
-import { Button, Card, Chip, GroupBadge, Grow, Heading, Muted, Row, Screen, Text, Title } from '../../ui/components';
+import { Button, Card, Chip, GroupBadge, Grow, Heading, Muted, Notice, Row, Screen, Text, Title } from '../../ui/components';
 import { SubstitutionIcon } from '../../ui/icons';
 import { benchMarkers, Pitch, pitchMarkers, sameTarget, type PitchTarget } from '../../ui/Pitch';
 import { useStrings } from '../../i18n';
@@ -441,6 +441,8 @@ export default function PlanScreen() {
       {!changed && <OpenPositions plan={plan} formation={formation} players={players} />}
 
       <WholeMatch plan={plan} players={players} />
+
+      {plan.limitsIgnored && <Notice tone="warning">{t.limitsIgnored}</Notice>}
 
       {otherWarnings.length > 0 && (
         <Card tone="warning">

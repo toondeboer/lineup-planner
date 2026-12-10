@@ -202,3 +202,42 @@ test('14 players: substitutions at 22, 45 and 67, and the coach picks who plays 
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('a squad backup can be saved and restored on an empty app', async () => {
+  const { page, errors } = await open('/settings');
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 15000 }),
+    page.getByRole('button', { name: 'Save a backup' }).click(),
+  ]);
+  assert.match(download.suggestedFilename(), /^bench-logistics-squad-\d{4}-\d{2}-\d{2}\.json$/);
+  // read it now: Playwright deletes downloads when the page closes
+  const json = fs.readFileSync(await download.path());
+  const backup = JSON.parse(json.toString('utf8'));
+  assert.equal(backup.squad.length, squad.length);
+  assert.equal(JSON.stringify(backup).includes('token'), false);
+  await page.close();
+
+  const empty = await open('/settings', { state: { squad: [], match: saved.state.match }, version: 1 });
+  const [chooser] = await Promise.all([
+    empty.page.waitForEvent('filechooser'),
+    empty.page.getByRole('button', { name: 'Restore from a backup' }).click(),
+  ]);
+  await chooser.setFiles({ name: download.suggestedFilename(), mimeType: 'application/json', buffer: json });
+  await empty.page.getByText(`${squad.length} players added.`).waitFor();
+  await empty.page.goto(`${base}/`);
+  await empty.page.getByText('Gerrit').first().waitFor();
+  assert.deepEqual([...errors, ...empty.errors], []);
+  await empty.page.close();
+});
+
+test('a damaged save still opens with the usable players', async () => {
+  const damaged = {
+    state: { squad: [...squad, { name: 'no id' }, 'junk'], match: { ...saved.state.match, formationId: 'gone', seed: 'x' } },
+    version: 1,
+  };
+  const { page, errors } = await open('/plan', damaged);
+  await page.waitForSelector('[aria-label="Slot GK"]');
+  assert.equal(await page.locator('[aria-label^="Slot "]').count(), 11);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

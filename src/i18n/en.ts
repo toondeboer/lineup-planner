@@ -279,6 +279,29 @@ export const en = {
     languageHint: 'The app and the lineup message you share use this language.',
   },
 
+  backup: {
+    heading: 'Backup',
+    intro:
+      'Save a backup file of your squad and the ratings, to keep them safe or to move them to a new phone or browser. Keep the file in Files, iCloud Drive or a chat with yourself.',
+    save: 'Save a backup',
+    dialogTitle: 'Save the squad backup',
+    restore: 'Restore from a backup',
+    restoreHint: 'Players from the backup are added, and players with the same name get the ratings from the backup. Nobody is removed.',
+    noPlayers: 'Add players first; there is nothing to back up yet.',
+    restored: (added: number, updated: number) =>
+      [added > 0 ? `${plural(added, 'player', 'players')} added` : '', updated > 0 ? `${plural(updated, 'player', 'players')} updated` : '']
+        .filter(Boolean)
+        .join(', ') + '.',
+    unchanged: 'Your squad already matches this backup.',
+    skipped: (n: number) => `${plural(n, 'player', 'players')} in the file could not be read and ${n === 1 ? 'was' : 'were'} left out.`,
+    notBackup: "That file isn't a squad backup from Bench Logistics.",
+    newer: 'This backup was made by a newer version of the app. Update the app and try again.',
+    empty: 'This backup has no players in it.',
+    tooMany: (max: number) => `This backup has more than ${max} players, the most a squad can have.`,
+    failed: "Couldn't read that file.",
+    saveFailed: "Couldn't save the backup.",
+  },
+
   privacy: {
     withoutHeading: 'Without sharing',
     without: [

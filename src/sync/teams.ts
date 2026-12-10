@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
-import type { MemberView } from '../core';
+import type { DeletedPlayed, MemberView, PlayedVersion } from '../core';
 import { getStrings } from '../i18n';
+import { emptySync } from '../state/persisted';
 import { useStore } from '../state/store';
 import { api, ApiError, inviteUrl } from './api';
 import { toLink } from './helpers';
@@ -9,15 +10,19 @@ import { toLink } from './helpers';
 
 /** Shares this device's squad and match as a new team. */
 export async function createTeam(name: string, displayName: string) {
-  const { squad, match, connectTeam } = useStore.getState();
+  const { squad, match, played, connectTeam } = useStore.getState();
   const result = await api.createTeam({ name, displayName, squad, match });
-  connectTeam(toLink(result), result.team.players, result.team.match);
+  // the played matches go up one by one afterwards, as unsaved changes
+  connectTeam(toLink(result), result.team.players, result.team.match, played, {
+    ...emptySync,
+    dirtyPlayedIds: played.map((m) => m.id),
+  });
 }
 
 /** Joins a team; its squad and match replace the ones on this device. */
 export async function joinTeam(code: string, displayName: string) {
   const result = await api.joinTeam(code, displayName);
-  useStore.getState().connectTeam(toLink(result), result.team.players, result.team.match);
+  useStore.getState().connectTeam(toLink(result), result.team.players, result.team.match, result.team.played ?? []);
 }
 
 /** The team's members, newest data from the server. */
@@ -26,6 +31,30 @@ export async function loadMembers(): Promise<MemberView[]> {
   if (!team) return [];
   const result = await withAccessCheck(() => api.getTeam(team.token, 0));
   return 'team' in result ? result.team.members : [];
+}
+
+/** Earlier versions of a played match, newest first. */
+export async function loadVersions(matchId: string): Promise<PlayedVersion[]> {
+  const team = requireTeam();
+  return (await withAccessCheck(() => api.playedVersions(team.token, matchId))).versions;
+}
+
+/** Played matches deleted recently, which can still be restored. */
+export async function loadDeleted(): Promise<DeletedPlayed[]> {
+  const team = requireTeam();
+  return (await withAccessCheck(() => api.deletedPlayed(team.token))).deleted;
+}
+
+export async function setAdmin(memberId: string, admin: boolean) {
+  const team = requireTeam();
+  await withAccessCheck(() => api.setAdmin(team.token, memberId, admin));
+  if (memberId === team.memberId) useStore.getState().updateTeam({ admin });
+}
+
+export async function claimAdmin() {
+  const team = requireTeam();
+  await withAccessCheck(() => api.claimAdmin(team.token));
+  useStore.getState().updateTeam({ admin: true });
 }
 
 export async function resetInvite() {
@@ -76,6 +105,12 @@ export function errorMessage(e: unknown): string {
       return t.nameMismatch;
     case 'member_not_found':
       return t.memberNotFound;
+    case 'admin_only':
+      return t.adminOnly;
+    case 'admin_active':
+      return t.adminActive;
+    case 'last_admin':
+      return t.lastAdmin;
     default:
       return e.status >= 500 ? t.server : t.code(e.code);
   }

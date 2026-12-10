@@ -1,4 +1,7 @@
 import type { MatchState } from '../../src/core/match';
+import { sortPlayed } from '../../src/core/sanitize';
+import type { PlayedMatch } from '../../src/core/season';
+import { DELETED_KEEP_DAYS, MAX_VERSIONS, type DeletedPlayed, type PlayedVersion } from '../../src/core/sharing';
 import type { Player } from '../../src/core/types';
 import { TeamGoneError, type Member, type Repo, type TeamData, type TeamMeta, type TokenRecord } from './model';
 
@@ -7,6 +10,9 @@ export class MemoryRepo implements Repo {
   private teams = new Map<string, TeamData>();
   private invites = new Map<string, string>();
   private tokens = new Map<string, TokenRecord>();
+  /** Per team: earlier versions per played match (newest first), and recently deleted matches. */
+  private versions = new Map<string, Map<string, PlayedVersion[]>>();
+  private deleted = new Map<string, Map<string, DeletedPlayed>>();
 
   async createTeam(team: TeamData) {
     this.teams.set(team.meta.id, structuredClone(team));
@@ -79,6 +85,47 @@ export class MemoryRepo implements Repo {
     });
   }
 
+  async putPlayed(teamId: string, match: PlayedMatch, previous?: PlayedVersion) {
+    return this.change(teamId, (t) => {
+      t.played = sortPlayed([...t.played.filter((m) => m.id !== match.id), structuredClone(match)]);
+      if (previous) {
+        const byMatch = this.versions.get(teamId) ?? new Map<string, PlayedVersion[]>();
+        byMatch.set(match.id, [structuredClone(previous), ...(byMatch.get(match.id) ?? [])].slice(0, MAX_VERSIONS));
+        this.versions.set(teamId, byMatch);
+      }
+      this.deleted.get(teamId)?.delete(match.id);
+    });
+  }
+
+  async deletePlayed(teamId: string, id: string, deleted?: DeletedPlayed) {
+    return this.change(teamId, (t) => {
+      t.played = t.played.filter((m) => m.id !== id);
+      if (deleted) {
+        const byMatch = this.deleted.get(teamId) ?? new Map<string, DeletedPlayed>();
+        byMatch.set(id, structuredClone(deleted));
+        this.deleted.set(teamId, byMatch);
+      }
+    });
+  }
+
+  async playedVersions(teamId: string, id: string) {
+    return structuredClone(this.versions.get(teamId)?.get(id) ?? []);
+  }
+
+  async deletedPlayed(teamId: string, now: Date) {
+    const cutoff = new Date(now.getTime() - DELETED_KEEP_DAYS * 86_400_000).toISOString();
+    return structuredClone([...(this.deleted.get(teamId)?.values() ?? [])])
+      .filter((d) => d.deletedAt >= cutoff)
+      .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+  }
+
+  async setAdmin(teamId: string, memberId: string, admin: boolean) {
+    return this.change(teamId, (t) => {
+      const m = t.members.find((x) => x.id === memberId);
+      if (m) m.admin = admin;
+    });
+  }
+
   async rename(teamId: string, name: string) {
     return this.change(teamId, (t) => {
       t.meta.name = name;
@@ -95,6 +142,8 @@ export class MemoryRepo implements Repo {
 
   async deleteTeam(team: TeamData) {
     this.teams.delete(team.meta.id);
+    this.versions.delete(team.meta.id);
+    this.deleted.delete(team.meta.id);
     this.invites.delete(team.meta.inviteCode);
     for (const m of team.members) this.tokens.delete(m.tokenHash);
   }

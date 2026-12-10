@@ -60,6 +60,20 @@ player is. Pass `goalkeeperIds` to choose explicitly.
 
 ## Manual overrides
 
+On the Plan tab, tap two players (on the pitch or the bench) to swap them, or drag one onto another. Two
+starters swap positions (both pinned); a bench player and a starter swap too, and the starter is then held on
+the bench at kick-off (`match.benchIds`, a constraint in the solver like pins). The pitch drawing is SVG; the
+touch areas are transparent views on top (`PitchTouch` in `src/ui/Pitch.tsx`) using `PanResponder`, so it works
+on phones and in the browser, and the screen stops scrolling while a player is dragged.
+
+While a player is selected or dragged, every position gets a ring in that player's rating colour (green
+preferred, yellow OK, orange emergency) and positions they're not suited for fade. After a change, the app also
+makes the best plan without the changes (`usePlan({ baseline: true })`) and compares (`src/core/impact.ts`):
+Position fit says whether the plan is still as good or what got worse, with a way back. Each player the coach
+moved who now starts somewhere else gets a dot: green (as good), yellow (a bit worse), orange (now at an
+emergency position), red (now at a position they're not suited for). When every change matches the best plan
+again, the changes are cleared. Open-position prompts are hidden while the lineup has manual changes.
+
 `generatePlan({ ..., pinned: { ST: 'p5', CB1: 'p9' } })` forces those players to start in those
 slots (pin all 11 slots to force a complete starting XI). The groups, rotation order and
 substitution minutes are then recalculated around them: the players you leave out of the
@@ -73,6 +87,37 @@ players that means three groups of 4 (substitutions at 22', 45' and 67') and one
 pitch for the whole match. The Plan tab lists who can play the whole match in an equally good
 plan; the coach can pick one of them, or anyone else (`match.fullTimeIds`), and the planner makes
 the best plan around that choice.
+
+## After the match and season minutes
+
+After a match, **Plan → Confirm the minutes** (`src/app/played.tsx`) records the score (− and +), then for each of
+our goals who scored (a player, an own goal by the opponent, or don't know) and who assisted, one question at a
+time. Then the playing time: "As planned", or a few prompts for what went differently (a substitution at another minute or not at all,
+someone who left injured or was sent off and who came on, someone who didn't play). The changes are applied per
+minute (`playedMinutes` in `src/core/season.ts`), and every player can be corrected by 5 minutes at a time.
+Saving clears what was only for that match (forced starters, the whole-match choice, temporary ratings).
+
+**Minutes owed** are about outfield time: the match's goalkeepers (`keeper` in the record) are left out. A
+player's fair share is their available minutes (pitch + bench, not after leaving injured) × the outfield minutes
+on the pitch ÷ every outfield player's available minutes. With 13 outfield players there all match that is
+10 × 90 / 13 ≈ 69.2. Owed = fair share − minutes played, summed over the season (from `match.seasonStart`); the
+balances always add up to 0.
+
+The **Stats** tab (`src/app/(tabs)/stats.tsx`) shows the results (won, drawn, lost, goals) and a table per player
+that sorts by any column (tap a header; again to reverse): matches, minutes, bench minutes, minutes owed, % of
+available minutes on the pitch, minutes per match, bench starts, minutes in goal, goals, assists, and goals,
+assists and both per match and per 90 minutes played (`src/core/stats.ts`). Columns are as wide as their
+header, so no label is cut off. **Start a new season** moves the start to today; earlier matches are
+kept but stop counting.
+
+**In the planner** (`season` in `LineupInput`) the season only breaks ties: among the plans with the best fit, it
+picks the assignment that gives the most minutes to whoever is owed most, then the one that puts those who
+started on the bench least often on the bench at kick-off. Each rule is an assignment solve restricted to the
+pairs that keep the previous rules optimal (tight pairs under the dual values), so it is exact and never makes
+the plan worse.
+
+In a shared team, played matches sync like players (`PUT`/`DELETE /played/<id>`, one `PLAYED#<id>` item each)
+and the season start with the match.
 
 ## Sharing
 
@@ -157,6 +202,16 @@ screen explains what is stored. Design and decisions: [docs/plans/shared-teams.m
   to stay within the AWS free allowances. Infrastructure: [infra/template.yaml](infra/template.yaml) (AWS SAM).
 - `src/sync/`: the app side: API client, the sync engine (`engine.ts`, pure and tested in Node) and its hook.
 - Builds without `EXPO_PUBLIC_API_URL` are local-only and hide sharing.
+
+**Admins and history.** The coach who shares the team is its admin (a team from before admins has its
+longest-standing coach as admin, see `adminIds` in `src/core/sharing.ts`). Only admins may delete a saved
+match, change the season start, remove another coach, make someone admin (never the last one) or delete the
+team; the server enforces it (`403 admin_only`) and the app hides those actions for others. Every coach can save
+and edit matches and leave. When no admin has used the app for 30 days, any coach can become admin (a lost
+phone). Each save of a played match records who and when, and keeps the version it replaces (the last 20);
+deleted matches stay restorable for 60 days. That history lives in its own partition (`HISTORY#<team id>`), so
+polling the team never reads it; the app loads it on demand (edit a match → earlier versions; Stats → recently
+deleted). Restoring is saving that version again.
 
 ### Deploy
 

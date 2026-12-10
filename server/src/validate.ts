@@ -1,4 +1,6 @@
 import { emptyMatch, type MatchState } from '../../src/core/match';
+import { MAX_GOALS } from '../../src/core/sanitize';
+import type { Goal, PlayedMatch, PlayedMinutes } from '../../src/core/season';
 import { ROLES, type Player, type Rating, type Role } from '../../src/core/types';
 
 export const LIMITS = {
@@ -15,7 +17,15 @@ export const LIMITS = {
   tempRatings: 40,
   /** Players chosen to play the whole match (at most every outfield place). */
   fullTimeIds: 10,
+  /** Players moved to the bench at kick-off. */
+  benchIds: 30,
+  /** Players in one played match (squad members and guests who were there). */
+  playedPlayers: 60,
+  /** Longest match, in minutes. */
+  matchMinutes: 200,
 } as const;
+
+const DATE = /^\d{4}-\d{2}-(0[1-9]|[12]\d|3[01])$/;
 
 /** A request body or field that is not valid. Becomes a 400 with `error: <code>`. */
 export class InvalidError extends Error {
@@ -115,6 +125,11 @@ const MATCH_FIELDS: { [K in keyof MatchState]: (v: unknown) => MatchState[K] } =
     return v;
   },
   fullTimeIds: (v) => ids(v, 'fullTimeIds', LIMITS.fullTimeIds),
+  benchIds: (v) => ids(v, 'benchIds', LIMITS.benchIds),
+  seasonStart: (v) => {
+    if (v !== '' && (typeof v !== 'string' || !DATE.test(v))) throw new InvalidError('seasonStart');
+    return v;
+  },
   tempRatings: (v) => {
     const entries = Object.entries(object(v, 'tempRatings'));
     if (entries.length > LIMITS.tempRatings) throw new InvalidError('tempRatings');
@@ -140,4 +155,54 @@ export function match(v: unknown): MatchState {
   if (v === undefined) return { ...emptyMatch };
   const obj = object(v, 'match');
   return Object.keys(obj).length === 0 ? { ...emptyMatch } : { ...emptyMatch, ...matchFields(obj) };
+}
+
+/** A played match: who was there, minutes on the pitch and on the bench. Unknown fields are dropped. */
+export function playedMatch(v: unknown): PlayedMatch {
+  const field = 'played';
+  const obj = object(v, field);
+  if (typeof obj.date !== 'string' || !DATE.test(obj.date)) throw new InvalidError(field);
+  const matchMinutes = obj.matchMinutes;
+  if (typeof matchMinutes !== 'number' || !Number.isInteger(matchMinutes) || matchMinutes < 1 || matchMinutes > LIMITS.matchMinutes) {
+    throw new InvalidError(field);
+  }
+  const entries = Object.entries(object(obj.players, field));
+  if (entries.length > LIMITS.playedPlayers) throw new InvalidError(field);
+  const minutes = (x: unknown) => {
+    if (typeof x !== 'number' || !Number.isFinite(x) || x < 0 || x > matchMinutes) throw new InvalidError(field);
+    return x;
+  };
+  const players: Record<string, PlayedMinutes> = {};
+  for (const [playerId, m] of entries) {
+    const row = object(m, field);
+    const played = minutes(row.played);
+    const bench = minutes(row.bench);
+    if (played + bench > matchMinutes) throw new InvalidError(field);
+    for (const flag of ['benchStart', 'keeper'] as const) {
+      if (row[flag] !== undefined && typeof row[flag] !== 'boolean') throw new InvalidError(field);
+    }
+    players[id(playerId, field)] = { played, bench, benchStart: row.benchStart === true };
+    if (row.keeper === true) players[playerId].keeper = true;
+  }
+  const match: PlayedMatch = { id: id(obj.id, field), date: obj.date, matchMinutes, players };
+  const count = (x: unknown) => {
+    if (typeof x !== 'number' || !Number.isInteger(x) || x < 0 || x > MAX_GOALS) throw new InvalidError(field);
+    return x;
+  };
+  if (obj.score !== undefined) {
+    const score = object(obj.score, field);
+    match.score = { for: count(score.for), against: count(score.against) };
+  }
+  if (obj.goals !== undefined) {
+    if (!Array.isArray(obj.goals) || obj.goals.length > MAX_GOALS) throw new InvalidError(field);
+    const optionalId = (x: unknown) => (x === null ? null : id(x, field));
+    match.goals = obj.goals.map((g): Goal => {
+      const goal = object(g, field);
+      if (goal.ownGoal !== undefined && typeof goal.ownGoal !== 'boolean') throw new InvalidError(field);
+      const out: Goal = { scorerId: optionalId(goal.scorerId), assistId: optionalId(goal.assistId) };
+      if (goal.ownGoal === true) out.ownGoal = true;
+      return out;
+    });
+  }
+  return match;
 }

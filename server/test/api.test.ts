@@ -67,7 +67,7 @@ describe('creating a team', () => {
     expect(team.players).toEqual(squad);
     expect(team.match).toMatchObject({ availableIds: ['p1', 'p2', 'p3'], pinned: { ST: 'p3' }, formationId: '433' });
     expect(team.members).toEqual([
-      { id: team.you, displayName: 'Coach A', joinedAt: '2026-11-25T12:00:00.000Z', lastSeenAt: '2026-11-25T12:00:00.000Z' },
+      { id: team.you, displayName: 'Coach A', joinedAt: '2026-11-25T12:00:00.000Z', lastSeenAt: '2026-11-25T12:00:00.000Z', admin: true },
     ]);
     expect(token.length).toBeGreaterThanOrEqual(40);
   });
@@ -293,6 +293,135 @@ describe('players and match', () => {
   });
 });
 
+describe('played matches', () => {
+  const played = (date: string, p1 = 90) => ({
+    date,
+    matchMinutes: 90,
+    players: { p1: { played: p1, bench: 90 - p1, benchStart: p1 < 90 }, p3: { played: 45, bench: 45, benchStart: true } },
+  });
+
+  it('stores played matches oldest first, replaces and deletes them, and bumps the version', async () => {
+    const t = await setup();
+    const a = await createTeam(t);
+    expect((await teamOf(t, a.token)).played).toEqual([]);
+    expect((await t.call('PUT', '/played/m2', { token: a.token, body: played('2026-09-13') })).body).toEqual({ version: 2 });
+    expect((await t.call('PUT', '/played/m1', { token: a.token, body: { ...played('2026-09-06'), extra: 1 } })).status).toBe(200);
+    expect((await t.call('PUT', '/played/m1', { token: a.token, body: played('2026-09-06', 60) })).status).toBe(200);
+    let team = await teamOf(t, a.token);
+    expect(team.played?.map((m) => m.id)).toEqual(['m1', 'm2']);
+    expect(team.played?.[0]).toEqual({ id: 'm1', ...played('2026-09-06', 60), changedBy: 'Coach A', changedAt: '2026-11-25T12:00:00.000Z' });
+    expect((await t.call('DELETE', '/played/m1', { token: a.token })).body).toEqual({ version: 5 });
+    team = await teamOf(t, a.token);
+    expect(team.played?.map((m) => m.id)).toEqual(['m2']);
+  });
+
+  it('keeps the season start with the match', async () => {
+    const t = await setup();
+    const a = await createTeam(t);
+    expect((await t.call('PATCH', '/match', { token: a.token, body: { seasonStart: '2026-08-01' } })).status).toBe(200);
+    expect((await teamOf(t, a.token)).match.seasonStart).toBe('2026-08-01');
+    expect((await t.call('PATCH', '/match', { token: a.token, body: { seasonStart: '' } })).status).toBe(200);
+  });
+
+  it.each([
+    [{ ...played('2026-09-06'), date: '6 Sept' }],
+    [{ ...played('2026-09-06'), matchMinutes: 0 }],
+    [{ ...played('2026-09-06'), players: { p1: { played: 80, bench: 20 } } }],
+    [{ ...played('2026-09-06'), players: { p1: { played: -1, bench: 0 } } }],
+    [{ ...played('2026-09-06'), players: { 'a b': { played: 1, bench: 0 } } }],
+    [{ ...played('2026-09-06'), players: [] }],
+  ])('rejects %j', async (body) => {
+    const t = await setup();
+    const a = await createTeam(t);
+    expect(await t.call('PUT', '/played/m1', { token: a.token, body })).toEqual({ status: 400, body: { error: 'invalid_played' } });
+  });
+
+  it('goes when the team is deleted', async () => {
+    const t = await setup();
+    const a = await createTeam(t);
+    await t.call('PUT', '/played/m1', { token: a.token, body: played('2026-09-06') });
+    await t.call('DELETE', '/team', { token: a.token, body: { confirmName: 'JO17-1' } });
+    expect(await t.repo.team(a.team.id)).toBeUndefined();
+  });
+});
+
+describe('admins and history', () => {
+  const played = (p1 = 90) => ({ date: '2026-09-06', matchMinutes: 90, players: { p1: { played: p1, bench: 90 - p1, benchStart: false } } });
+
+  it('keeps earlier versions of a played match, newest first, with who saved them', async () => {
+    const t = await setup();
+    const a = await createTeam(t);
+    const b = await join(t, a.team.inviteCode);
+    await t.call('PUT', '/played/m1', { token: a.token, body: played(90) });
+    t.advance(60_000);
+    await t.call('PUT', '/played/m1', { token: b.token, body: played(60) });
+    // saving the same again is not a new version, whatever the order of its fields
+    const same = played(60);
+    await t.call('PUT', '/played/m1', { token: b.token, body: { players: same.players, matchMinutes: 90, date: same.date } });
+    const team = await teamOf(t, a.token);
+    expect(team.played?.[0]).toMatchObject({ changedBy: 'Coach B' });
+    const res = await t.call('GET', '/played/m1/versions', { token: b.token });
+    const versions = (res.body as { versions: { match: { changedBy: string; players: { p1: { played: number } } } }[] }).versions;
+    expect(versions).toHaveLength(1);
+    expect(versions[0].match).toMatchObject({ changedBy: 'Coach A', players: { p1: { played: 90 } } });
+  });
+
+  it('lets only admins delete history, which can then be restored by anyone', async () => {
+    const t = await setup();
+    const a = await createTeam(t);
+    const b = await join(t, a.team.inviteCode);
+    await t.call('PUT', '/played/m1', { token: a.token, body: played() });
+    expect(await t.call('DELETE', '/played/m1', { token: b.token })).toEqual({ status: 403, body: { error: 'admin_only' } });
+    expect((await t.call('PATCH', '/match', { token: b.token, body: { seasonStart: '2026-08-01' } })).status).toBe(403);
+    expect((await t.call('DELETE', '/played/m1', { token: a.token })).status).toBe(200);
+    const deleted = (await t.call('GET', '/deleted-played', { token: b.token })).body as { deleted: { match: { id: string }; deletedBy: string }[] };
+    expect(deleted.deleted).toMatchObject([{ match: { id: 'm1' }, deletedBy: 'Coach A' }]);
+    // restoring is saving it again
+    await t.call('PUT', '/played/m1', { token: b.token, body: played() });
+    expect((await teamOf(t, b.token)).played?.map((m) => m.id)).toEqual(['m1']);
+    expect(((await t.call('GET', '/deleted-played', { token: b.token })).body as { deleted: unknown[] }).deleted).toEqual([]);
+    // after 60 days a deleted match is gone for good
+    await t.call('DELETE', '/played/m1', { token: a.token });
+    t.advance(61 * 86_400_000);
+    expect(((await t.call('GET', '/deleted-played', { token: b.token })).body as { deleted: unknown[] }).deleted).toEqual([]);
+  });
+
+  it('lets admins make others admin, never removes the last admin, and only admins remove coaches', async () => {
+    const t = await setup();
+    const a = await createTeam(t);
+    const b = await join(t, a.team.inviteCode);
+    const c = await join(t, a.team.inviteCode, 'Coach C');
+    expect((await t.call('DELETE', `/members/${c.team.you}`, { token: b.token })).body).toEqual({ error: 'admin_only' });
+    expect((await t.call('PATCH', `/members/${b.team.you}`, { token: b.token, body: { admin: true } })).status).toBe(403);
+    expect((await t.call('PATCH', `/members/${a.team.you}`, { token: a.token, body: { admin: false } })).body).toEqual({ error: 'last_admin' });
+    expect((await t.call('PATCH', `/members/${b.team.you}`, { token: a.token, body: { admin: true } })).status).toBe(200);
+    expect((await teamOf(t, c.token)).members.map((m) => m.admin)).toEqual([true, true, false]);
+    expect((await t.call('PATCH', `/members/${a.team.you}`, { token: b.token, body: { admin: false } })).status).toBe(200);
+    expect((await t.call('DELETE', `/members/${c.team.you}`, { token: b.token })).status).toBe(200);
+    // anyone may leave
+    expect((await t.call('DELETE', `/members/${a.team.you}`, { token: a.token })).status).toBe(200);
+  });
+
+  it('lets a coach become admin when no admin has used the app for 30 days', async () => {
+    const t = await setup();
+    const a = await createTeam(t);
+    const b = await join(t, a.team.inviteCode);
+    expect((await t.call('POST', '/members/me/admin', { token: b.token })).body).toEqual({ error: 'admin_active' });
+    t.advance(31 * 86_400_000);
+    expect((await t.call('POST', '/members/me/admin', { token: b.token })).status).toBe(200);
+    expect((await teamOf(t, b.token)).members.find((m) => m.id === b.team.you)?.admin).toBe(true);
+  });
+
+  it('treats the first coach of a team from before admins as its admin', async () => {
+    const t = await setup();
+    const a = await createTeam(t);
+    const b = await join(t, a.team.inviteCode);
+    await t.repo.setAdmin(a.team.id, a.team.you, false);
+    expect((await teamOf(t, b.token)).members.map((m) => m.admin)).toEqual([true, false]);
+    expect((await t.call('DELETE', '/played/none', { token: a.token })).status).toBe(200);
+  });
+});
+
 describe('leaving and deleting', () => {
   it('a removed member loses access right away', async () => {
     const t = await setup();
@@ -315,10 +444,12 @@ describe('leaving and deleting', () => {
     const t = await setup();
     const a = await createTeam(t);
     const b = await join(t, a.team.inviteCode);
-    expect((await t.call('DELETE', '/team', { token: b.token, body: { confirmName: 'wrong' } })).body).toEqual({
+    // only an admin (A made the team) may delete it
+    expect((await t.call('DELETE', '/team', { token: b.token, body: { confirmName: 'jo17-1' } })).body).toEqual({ error: 'admin_only' });
+    expect((await t.call('DELETE', '/team', { token: a.token, body: { confirmName: 'wrong' } })).body).toEqual({
       error: 'confirm_name_mismatch',
     });
-    expect((await t.call('DELETE', '/team', { token: b.token, body: { confirmName: 'jo17-1' } })).body).toEqual({ deleted: true });
+    expect((await t.call('DELETE', '/team', { token: a.token, body: { confirmName: 'jo17-1' } })).body).toEqual({ deleted: true });
     expect((await t.call('GET', '/team', { token: a.token })).status).toBe(401);
     expect((await t.call('GET', '/team', { token: b.token })).status).toBe(401);
     expect((await t.call('GET', `/invites/${a.team.inviteCode}`)).status).toBe(404);

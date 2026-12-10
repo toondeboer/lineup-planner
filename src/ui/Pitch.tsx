@@ -1,19 +1,25 @@
-import type { RefObject } from 'react';
-import { View } from 'react-native';
+import { useRef, useState, type RefObject } from 'react';
+import { Platform, View, type GestureResponderEvent, type ViewStyle } from 'react-native';
 import Svg, { Circle, G, Line, Rect, Text as SvgText } from 'react-native-svg';
-import { rotationGroupOf, type Formation, type Plan, type Player } from '../core';
-import { groupColor, groupLetter, lightTheme, useTheme, type Theme } from '../design';
+import { rotationGroupOf, type Formation, type Impact, type Plan, type Player, type Rating } from '../core';
+import { groupColor, groupLetter, lightTheme, makeStyles, useTheme, type Theme } from '../design';
 import { componentTokens, type ComponentTokens } from '../design/tokens/components';
 import { useStrings, type Strings } from '../i18n';
+import { Text, useScrollLock } from './components';
 
 type PitchTheme = Theme & { component: ComponentTokens };
 
 export interface PitchMarker {
+  /** The player's id (for moving players around the pitch). */
+  id?: string;
   name: string;
   /** The player's rotation group, or undefined when they play the whole match. */
   group?: number;
-  /** Shown with a pin dot when the user fixed this player in place. */
-  pinned?: boolean;
+  /**
+   * The coach moved this player away from where the best plan has them: a dot in the colour of how much
+   * that cost (green: nothing).
+   */
+  impact?: Impact;
   /** Small label under the name, e.g. "off 23'". */
   note?: string;
   /** Text in the disc for a bench marker (the group letter, or GK). */
@@ -46,7 +52,7 @@ export function pitchMarkers(
   plan: Plan,
   formation: Formation,
   players: Player[],
-  options: { pinned?: Record<string, string | undefined>; notes?: Strings['pitch'] } = {},
+  options: { moved?: Record<string, Impact>; notes?: Strings['pitch'] } = {},
 ): Record<string, PitchMarker> {
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? id;
   const firstOff = new Map<string, number>();
@@ -56,9 +62,10 @@ export function pitchMarkers(
   for (const slot of formation.slots) {
     const id = plan.starting[slot.id];
     markers[slot.id] = {
+      id,
       name: nameOf(id),
       group: rotationGroupOf(plan, { slotId: slot.id }),
-      pinned: options.pinned?.[slot.id] !== undefined,
+      impact: options.moved?.[id],
       note: options.notes && firstOff.has(id) ? options.notes.offAt(firstOff.get(id)!) : undefined,
     };
   }
@@ -66,22 +73,44 @@ export function pitchMarkers(
 }
 
 /** The players on the bench at kick-off, in their group's colour, with the minute they come on. */
-export function benchMarkers(plan: Plan, players: Player[], text: Strings['pitch']): PitchMarker[] {
+export function benchMarkers(plan: Plan, players: Player[], text: Strings['pitch'], moved?: Record<string, Impact>): PitchMarker[] {
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? id;
   const keepers = new Set(plan.goalkeepers.map((g) => g.playerId));
   return plan.startingBench.map((id) => {
     const group = rotationGroupOf(plan, { playerId: id });
     const on = plan.substitutions.find((s) => s.onId === id)?.minute;
     return {
+      id,
       name: nameOf(id),
       group,
       badge: keepers.has(id) ? 'GK' : group === undefined ? '' : groupLetter(group),
       note: on === undefined ? undefined : text.onAt(on),
+      impact: moved?.[id],
     };
   });
 }
 
 const exportTheme: PitchTheme = { ...lightTheme, component: componentTokens(lightTheme) };
+
+/** Something on the pitch drawing the coach can tap or drag: a starting position, or a bench player. */
+export type PitchTarget = { kind: 'slot'; slotId: string } | { kind: 'bench'; playerId: string };
+
+/** The colour for a rating (3 preferred … 0 not suited) or a move's impact, from the pitch's fit colours. */
+const RATING_FIT = ['unsuited', 'emergency', 'ok', 'preferred'] as const;
+const IMPACT_FIT = { same: 'preferred', small: 'ok', big: 'emergency', severe: 'unsuited' } as const;
+
+export const sameTarget = (a: PitchTarget | undefined, b: PitchTarget | undefined) =>
+  !!a && !!b && (a.kind === 'slot' ? b.kind === 'slot' && a.slotId === b.slotId : b.kind === 'bench' && a.playerId === b.playerId);
+
+/** Centre of a position's disc, in drawing units. */
+const slotCenter = (slot: { x: number; y: number }) => ({ x: slot.x, y: 11 + slot.y * 1.1 });
+
+/** Centre of the i-th bench disc, in drawing units. */
+function benchCenter(i: number, count: number) {
+  const row = Math.floor(i / BENCH_PER_ROW);
+  const inRow = Math.min(BENCH_PER_ROW, count - row * BENCH_PER_ROW);
+  return { x: (PITCH_WIDTH * ((i % BENCH_PER_ROW) + 1)) / (inRow + 1), y: PITCH_HEIGHT + 2 + BENCH_TITLE + row * BENCH_ROW + 6 };
+}
 
 /**
  * Football pitch with the starting XI. Also used to render the image that gets shared: with
@@ -92,8 +121,12 @@ export function Pitch({
   formation,
   markers,
   bench = [],
-  selectedSlot,
-  onSlotPress,
+  selected,
+  fitBySlot,
+  onTargetPress,
+  onDrop,
+  onDragStart,
+  onDragCancel,
   title,
   svgRef,
   forExport,
@@ -102,20 +135,31 @@ export function Pitch({
   markers: Record<string, PitchMarker | undefined>;
   /** Players on the bench at kick-off, shown in a strip below the pitch. */
   bench?: PitchMarker[];
-  selectedSlot?: string;
-  onSlotPress?: (slotId: string) => void;
+  selected?: PitchTarget;
+  /** The selected player's rating per slot: rings in the rating's colour, unsuited positions faded. */
+  fitBySlot?: Record<string, Rating>;
+  /** Makes the players tappable. */
+  onTargetPress?: (target: PitchTarget) => void;
+  /** Makes the players draggable: `from` was dropped on `to`. */
+  onDrop?: (from: PitchTarget, to: PitchTarget) => void;
+  /** A drag began (to show where the player fits), or ended without a drop. */
+  onDragStart?: (target: PitchTarget) => void;
+  onDragCancel?: () => void;
   title?: string;
   svgRef?: RefObject<Svg | null>;
   forExport?: boolean;
 }) {
   const appTheme = useTheme();
   const s = useStrings().pitch;
+  /** ", moved: …" for screen readers, so the dot's colour is never the only cue. */
+  const impactNote = (marker: PitchMarker | undefined) => (marker?.impact ? `, ${s.moved(s.impact[marker.impact])}` : '');
   const t: PitchTheme = forExport ? exportTheme : appTheme;
   const pitch = t.color.pitch;
   const m = t.component.pitchMarker;
   const font = t.font.svg;
   const stripeHeight = PITCH_HEIGHT / STRIPES;
   const height = pitchHeight(bench.length);
+  const interactive = onTargetPress !== undefined;
 
   return (
     <View style={{ width: '100%', aspectRatio: PITCH_WIDTH / height }}>
@@ -138,23 +182,28 @@ export function Pitch({
         ) : null}
         {formation.slots.map((slot) => {
           const marker = markers[slot.id];
-          const cx = slot.x;
-          const cy = 11 + slot.y * 1.1;
-          const selected = selectedSlot === slot.id;
+          const { x: cx, y: cy } = slotCenter(slot);
+          const isSelected = sameTarget(selected, { kind: 'slot', slotId: slot.id });
+          const fit = fitBySlot?.[slot.id];
+          const rated = fit !== undefined && fit > 0;
+          // with a player selected, rings show their rating here; otherwise the selected disc is highlighted
+          const ring = rated ? pitch.fit[RATING_FIT[fit]] : isSelected && !fitBySlot ? pitch.selected : pitch.markerRing;
+          const ringWidth = rated || isSelected ? m.selectedRingWidth : m.ringWidth;
           const fullTime = marker !== undefined && marker.group === undefined;
           const fill = marker ? groupColor(t, marker.group) : pitch.markerEmpty;
           return (
-            <G key={slot.id} onPress={onSlotPress ? () => onSlotPress(slot.id) : undefined} accessibilityLabel={`Slot ${slot.id}`}>
-              <Circle
-                cx={cx}
-                cy={cy}
-                r={m.radius}
-                fill={fill}
-                stroke={selected ? pitch.selected : pitch.markerRing}
-                strokeWidth={selected ? m.selectedRingWidth : m.ringWidth}
-              />
-              {marker?.pinned ? (
-                <Circle cx={cx + 3.8} cy={cy - 3.8} r={m.pinRadius} fill={pitch.selected} stroke={pitch.grass} strokeWidth={0.4} />
+            // when interactive, the touch layer on top carries the label
+            <G
+              key={slot.id}
+              accessibilityLabel={interactive ? undefined : `Slot ${slot.id}`}
+              opacity={fit === 0 && !isSelected ? pitch.unsuitedOpacity : 1}
+            >
+              {isSelected && fitBySlot ? (
+                <Circle cx={cx} cy={cy} r={m.radius + 1.8} fill="none" stroke={pitch.markerRing} strokeWidth={m.ringWidth} />
+              ) : null}
+              <Circle cx={cx} cy={cy} r={m.radius} fill={fill} stroke={ring} strokeWidth={ringWidth} />
+              {marker?.impact ? (
+                <Circle cx={cx + 3.8} cy={cy - 3.8} r={m.pinRadius} fill={pitch.fit[IMPACT_FIT[marker.impact]]} stroke={pitch.grass} strokeWidth={0.4} />
               ) : null}
               <SvgText
                 fontFamily={font}
@@ -185,14 +234,22 @@ export function Pitch({
               {s.bench}
             </SvgText>
             {bench.map((marker, i) => {
-              const row = Math.floor(i / BENCH_PER_ROW);
-              const inRow = Math.min(BENCH_PER_ROW, bench.length - row * BENCH_PER_ROW);
-              const cx = (PITCH_WIDTH * ((i % BENCH_PER_ROW) + 1)) / (inRow + 1);
-              const cy = PITCH_HEIGHT + 2 + BENCH_TITLE + row * BENCH_ROW + 6;
+              const { x: cx, y: cy } = benchCenter(i, bench.length);
               const fullTime = marker.group === undefined;
+              const isSelected = marker.id !== undefined && sameTarget(selected, { kind: 'bench', playerId: marker.id });
               return (
                 <G key={i}>
-                  <Circle cx={cx} cy={cy} r={m.radius} fill={groupColor(t, marker.group)} stroke={pitch.markerRing} strokeWidth={m.ringWidth} />
+                  <Circle
+                    cx={cx}
+                    cy={cy}
+                    r={m.radius}
+                    fill={groupColor(t, marker.group)}
+                    stroke={isSelected ? pitch.selected : pitch.markerRing}
+                    strokeWidth={isSelected ? m.selectedRingWidth : m.ringWidth}
+                  />
+                  {marker.impact ? (
+                    <Circle cx={cx + 3.8} cy={cy - 3.8} r={m.pinRadius} fill={pitch.fit[IMPACT_FIT[marker.impact]]} stroke={pitch.stripe} strokeWidth={0.4} />
+                  ) : null}
                   <SvgText fontFamily={font} x={cx} y={cy + 1.3} fontSize={m.roleFontSize} fontWeight="bold" fill={fullTime ? pitch.fullTimeLabel : pitch.groupLabel} textAnchor="middle">
                     {marker.badge ?? ''}
                   </SvgText>
@@ -210,6 +267,240 @@ export function Pitch({
           </G>
         ) : null}
       </Svg>
+      {interactive && (
+        <PitchTouch
+          targets={[
+            ...formation.slots.map((slot) => ({
+              target: { kind: 'slot', slotId: slot.id } as PitchTarget,
+              ...slotCenter(slot),
+              label: `Slot ${slot.id}${markers[slot.id] ? `: ${markers[slot.id]!.name}` : ''}${impactNote(markers[slot.id])}`,
+              marker: markers[slot.id],
+            })),
+            ...bench.flatMap((marker, i) =>
+              marker.id === undefined
+                ? []
+                : [
+                    {
+                      target: { kind: 'bench', playerId: marker.id } as PitchTarget,
+                      ...benchCenter(i, bench.length),
+                      label: s.benchPlayer(marker.name) + impactNote(marker),
+                      marker,
+                    },
+                  ],
+            ),
+          ]}
+          onPress={onTargetPress}
+          onDrop={onDrop}
+          onDragStart={onDragStart}
+          onDragCancel={onDragCancel}
+        />
+      )}
     </View>
   );
 }
+
+interface TouchTarget {
+  target: PitchTarget;
+  /** Centre in drawing units. */
+  x: number;
+  y: number;
+  label: string;
+  marker?: PitchMarker;
+}
+
+/** Size of a player's touch area in drawing units: the disc and the name under it. */
+const TOUCH_WIDTH = 17;
+const TOUCH_ABOVE = 6.5;
+const TOUCH_BELOW = 11;
+/** A drop counts for the player whose centre is within this distance (drawing units). */
+const DROP_RADIUS = 11;
+/** Movement (in points) before a touch becomes a drag instead of a tap. */
+const DRAG_SLOP = 6;
+
+type Drag = { index: number; dx: number; dy: number };
+
+/** The target under a point (drawing units), other than `except`. */
+function targetAt(targets: TouchTarget[], x: number, y: number, except: number): number | undefined {
+  let best: number | undefined;
+  let bestDistance = DROP_RADIUS;
+  targets.forEach((tt, i) => {
+    const d = Math.hypot(tt.x - x, tt.y + 2 - y);
+    if (i !== except && d < bestDistance) {
+      best = i;
+      bestDistance = d;
+    }
+  });
+  return best;
+}
+
+/**
+ * Transparent touch areas over the drawing, one per player: tap to select, or drag onto another player
+ * to swap them. While dragging, a disc with the name follows the finger and the screen doesn't scroll.
+ */
+function PitchTouch({
+  targets,
+  onPress,
+  onDrop,
+  onDragStart,
+  onDragCancel,
+}: {
+  targets: TouchTarget[];
+  onPress: (target: PitchTarget) => void;
+  onDrop?: (from: PitchTarget, to: PitchTarget) => void;
+  onDragStart?: (target: PitchTarget) => void;
+  onDragCancel?: () => void;
+}) {
+  const t = useTheme();
+  const styles = useStyles();
+  const lockScroll = useScrollLock();
+  const [width, setWidth] = useState(0);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const scale = width / PITCH_WIDTH;
+  const dragged = drag ? targets[drag.index] : undefined;
+  const dropIndex =
+    drag && dragged && scale > 0 ? targetAt(targets, dragged.x + drag.dx / scale, dragged.y + drag.dy / scale, drag.index) : undefined;
+
+  const release = (index: number, dx: number, dy: number, moved: boolean) => {
+    lockScroll(false);
+    setDrag(null);
+    const from = targets[index];
+    if (!from) return;
+    if (!moved) return onPress(from.target);
+    const to = scale > 0 ? targetAt(targets, from.x + dx / scale, from.y + dy / scale, index) : undefined;
+    if (to !== undefined) onDrop?.(from.target, targets[to].target);
+    else onDragCancel?.();
+  };
+
+  return (
+    <View style={styles.layer} onLayout={(e) => setWidth(e.nativeEvent.layout.width)} pointerEvents="box-none">
+      {scale > 0 &&
+        targets.map((tt, i) => (
+          <TouchArea
+            key={tt.target.kind === 'slot' ? `s-${tt.target.slotId}` : `b-${tt.target.playerId}`}
+            draggable={onDrop !== undefined}
+            onGrab={() => onDrop && lockScroll(true)}
+            onDragStart={() => onDragStart?.(tt.target)}
+            onMove={(dx, dy) => setDrag({ index: i, dx, dy })}
+            onRelease={(dx, dy, moved) => release(i, dx, dy, moved)}
+            onCancel={() => {
+              lockScroll(false);
+              setDrag(null);
+              onDragCancel?.();
+            }}
+            style={{
+              left: (tt.x - TOUCH_WIDTH / 2) * scale,
+              top: (tt.y - TOUCH_ABOVE) * scale,
+              width: TOUCH_WIDTH * scale,
+              height: (TOUCH_ABOVE + TOUCH_BELOW) * scale,
+            }}
+            label={tt.label}
+            highlighted={dropIndex === i}
+          />
+        ))}
+      {drag && dragged && scale > 0 && (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.ghost,
+            {
+              left: (dragged.x - TOUCH_WIDTH / 2) * scale + drag.dx,
+              top: (dragged.y - TOUCH_ABOVE) * scale + drag.dy,
+              width: TOUCH_WIDTH * scale,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.ghostDisc,
+              { width: 12 * scale, height: 12 * scale, borderRadius: 6 * scale, backgroundColor: groupColor(t, dragged.marker?.group) },
+            ]}
+          />
+          <Text variant="caption" style={styles.ghostName}>
+            {shortName(dragged.marker?.name ?? '', 11)}
+          </Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+/**
+ * One player's touch area, using the responder props directly: they are read when a touch happens, so
+ * the gesture survives the screen re-rendering while the player is dragged.
+ */
+function TouchArea({
+  draggable,
+  onGrab,
+  onDragStart,
+  onMove,
+  onRelease,
+  onCancel,
+  style,
+  label,
+  highlighted,
+}: {
+  draggable: boolean;
+  onGrab: () => void;
+  onDragStart: () => void;
+  onMove: (dx: number, dy: number) => void;
+  onRelease: (dx: number, dy: number, moved: boolean) => void;
+  onCancel: () => void;
+  style: ViewStyle;
+  label: string;
+  highlighted: boolean;
+}) {
+  const styles = useStyles();
+  const gesture = useRef({ x: 0, y: 0, dragging: false });
+  const delta = (e: GestureResponderEvent) => ({
+    dx: e.nativeEvent.pageX - gesture.current.x,
+    dy: e.nativeEvent.pageY - gesture.current.y,
+  });
+  return (
+    <View
+      onStartShouldSetResponder={() => true}
+      onMoveShouldSetResponder={() => true}
+      // keep the drag when the screen would like to scroll
+      onResponderTerminationRequest={() => false}
+      onResponderGrant={(e) => {
+        gesture.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, dragging: false };
+        onGrab();
+      }}
+      onResponderMove={(e) => {
+        if (!draggable) return;
+        const { dx, dy } = delta(e);
+        // a touch that moved further than a few points is a drag, otherwise a tap
+        if (!gesture.current.dragging && Math.hypot(dx, dy) < DRAG_SLOP) return;
+        if (!gesture.current.dragging) {
+          gesture.current.dragging = true;
+          onDragStart();
+        }
+        onMove(dx, dy);
+      }}
+      onResponderRelease={(e) => {
+        const { dx, dy } = delta(e);
+        onRelease(dx, dy, gesture.current.dragging);
+        gesture.current.dragging = false;
+      }}
+      onResponderTerminate={() => {
+        gesture.current.dragging = false;
+        onCancel();
+      }}
+      accessible
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={[styles.touch, style, highlighted && styles.touchHighlighted, Platform.OS === 'web' && (WEB_TOUCH as ViewStyle)]}
+    />
+  );
+}
+
+/** In a browser: no page scrolling or text selection while dragging a player. */
+const WEB_TOUCH = { touchAction: 'none', cursor: 'grab', userSelect: 'none' };
+
+const useStyles = makeStyles((t) => ({
+  layer: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 },
+  touch: { position: 'absolute', borderRadius: t.radius.md },
+  touchHighlighted: { backgroundColor: t.color.pitch.dropTarget },
+  ghost: { position: 'absolute', alignItems: 'center', opacity: 0.9 },
+  ghostDisc: { borderWidth: 2, borderColor: t.color.pitch.selected },
+  ghostName: { color: t.color.pitch.label, fontWeight: '700' },
+}));

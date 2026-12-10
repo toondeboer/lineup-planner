@@ -2,7 +2,7 @@ import { Pressable, type ColorValue } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { makeStyles, useTheme } from '../design';
 
-export type TabIconName = 'squad' | 'match' | 'plan';
+export type TabIconName = 'squad' | 'match' | 'plan' | 'stats';
 
 /** Line icons for the tab bar, drawn on a 24 × 24 grid. The colour comes from the tab bar's tint. */
 export function TabIcon({ name, color, size }: { name: TabIconName; color: ColorValue; size: number }) {
@@ -23,6 +23,7 @@ export function TabIcon({ name, color, size }: { name: TabIconName; color: Color
           <Path d="M4 9.5h16M8.5 3v4M15.5 3v4" {...stroke} />
         </>
       )}
+      {name === 'stats' && <Path d="M4 20h16M7 16.5V11M12 16.5V6M17 16.5v-8" {...stroke} />}
       {name === 'plan' && (
         <>
           <Rect x={4.5} y={3} width={15} height={18} rx={2} {...stroke} />

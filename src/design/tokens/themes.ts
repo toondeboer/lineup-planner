@@ -67,6 +67,14 @@ export interface ThemeColors {
     markerRing: string;
     markerEmpty: string;
     selected: string;
+    /** Behind the player a dragged player would swap with. */
+    dropTarget: string;
+    /**
+     * How well a player fits, on the grass: rings for the selected player's ratings, dots for how much a
+     * move cost. Unsuited positions are faded (`unsuitedOpacity`) rather than coloured when selecting.
+     */
+    fit: { preferred: string; ok: string; emergency: string; unsuited: string };
+    unsuitedOpacity: number;
     /** Players who play the whole match are not in a rotation group. */
     fullTime: string;
     fullTimeLabel: string;
@@ -127,6 +135,9 @@ const pitchCommon = {
   markerRing: p.white,
   markerEmpty: p.grass.empty,
   selected: p.grass.highlight,
+  dropTarget: 'rgba(255,255,255,0.28)',
+  fit: { preferred: '#4ADE80', ok: '#FACC15', emergency: '#FB923C', unsuited: '#F43F5E' },
+  unsuitedOpacity: 0.35,
   fullTime: p.white,
   fullTimeLabel: p.grey[875],
   groups: p.groupPalette,

@@ -1,6 +1,6 @@
 import { useIsFocused } from 'expo-router';
 import { useEffect, useReducer, useState } from 'react';
-import { getFormation, planSearch, type Formation, type Plan, type Player } from '../core';
+import { getFormation, planSearch, seasonInput, seasonTotals, type Formation, type PlayedMatch, type Plan, type Player } from '../core';
 import { availablePlayers, useStore, type MatchState } from './store';
 
 export interface PlanResult {
@@ -18,6 +18,7 @@ export interface PlanState extends PlanResult {
 interface Inputs {
   squad: Player[];
   match: MatchState;
+  played: PlayedMatch[];
 }
 
 /**
@@ -32,19 +33,21 @@ const SLICE_MS = 12;
  * Plans by input. The store hands out the same `squad` and `match` objects until they change, so the
  * Plan tab and the Share screen share one computation, and switching screens never replans.
  */
-const cache = new WeakMap<Player[], WeakMap<MatchState, PlanResult>>();
+const cache = new WeakMap<Player[], WeakMap<MatchState, WeakMap<PlayedMatch[], PlanResult>>>();
 
-function cached({ squad, match }: Inputs): PlanResult | undefined {
-  return cache.get(squad)?.get(match);
+function cached({ squad, match, played }: Inputs): PlanResult | undefined {
+  return cache.get(squad)?.get(match)?.get(played);
 }
 
 /** The plan finished last, shown while a new one is being made. */
 let latest: PlanResult | undefined;
 
-function store({ squad, match }: Inputs, result: PlanResult) {
+function store({ squad, match, played }: Inputs, result: PlanResult, remember: boolean) {
   if (!cache.has(squad)) cache.set(squad, new WeakMap());
-  cache.get(squad)!.set(match, result);
-  latest = result;
+  const bySquad = cache.get(squad)!;
+  if (!bySquad.has(match)) bySquad.set(match, new WeakMap());
+  bySquad.get(match)!.set(played, result);
+  if (remember) latest = result;
 }
 
 interface Job {
@@ -52,26 +55,37 @@ interface Job {
   stopped: boolean;
 }
 
-const jobs = new WeakMap<Player[], WeakMap<MatchState, Job>>();
+const jobs = new WeakMap<Player[], WeakMap<MatchState, WeakMap<PlayedMatch[], Job>>>();
+
+function jobFor({ squad, match, played }: Inputs): Job | undefined {
+  return jobs.get(squad)?.get(match)?.get(played);
+}
+
+function setJob({ squad, match, played }: Inputs, job: Job | undefined) {
+  if (!jobs.has(squad)) jobs.set(squad, new WeakMap());
+  const bySquad = jobs.get(squad)!;
+  if (!bySquad.has(match)) bySquad.set(match, new WeakMap());
+  if (job) bySquad.get(match)!.set(played, job);
+  else bySquad.get(match)!.delete(played);
+}
 
 /**
  * Makes the plan for `inputs` in slices, calling `onDone` when it is cached. Screens asking for the same
  * inputs share one job; it stops when nobody waits for it any more. Returns a function to stop waiting.
  */
-function plan(inputs: Inputs, onDone: () => void): () => void {
-  const { squad, match } = inputs;
-  let job = jobs.get(squad)?.get(match);
+function plan(inputs: Inputs, onDone: () => void, remember = true): () => void {
+  const { squad, match, played } = inputs;
+  let job = jobFor(inputs);
   if (!job) {
     const created: Job = { listeners: new Set(), stopped: false };
     job = created;
-    if (!jobs.has(squad)) jobs.set(squad, new WeakMap());
-    jobs.get(squad)!.set(match, created);
+    setJob(inputs, created);
 
     const formation = getFormation(match.formationId);
     const players = availablePlayers(squad, match);
     const finish = (result: PlanResult) => {
-      store(inputs, result);
-      jobs.get(squad)?.delete(match);
+      store(inputs, result, remember);
+      setJob(inputs, undefined);
       for (const listener of created.listeners) listener();
     };
     let search: ReturnType<typeof planSearch>;
@@ -83,6 +97,8 @@ function plan(inputs: Inputs, onDone: () => void): () => void {
         pinned: match.pinned,
         strictSwaps: match.strictSwaps,
         fullTimeIds: match.fullTimeIds ?? [],
+        benchIds: match.benchIds ?? [],
+        season: seasonInput(seasonTotals(played, match.seasonStart ?? '')),
         seed: match.seed ? match.seed : undefined,
         timeLimitMs: TIME_LIMIT_MS,
       });
@@ -115,7 +131,7 @@ function plan(inputs: Inputs, onDone: () => void): () => void {
     running.listeners.delete(onDone);
     if (running.listeners.size === 0 && !cached(inputs)) {
       running.stopped = true;
-      jobs.get(squad)?.delete(match);
+      setJob(inputs, undefined);
     }
   };
 }
@@ -127,19 +143,56 @@ function plan(inputs: Inputs, onDone: () => void): () => void {
  * - the plan is made in slices between renders, so taps respond at once; meanwhile the last plan stays
  *   on screen and `pending` is true.
  */
-export function usePlan(): PlanState {
+/** The coach changed the starting lineup by hand: forced starters or players moved to the bench. */
+export const hasOverrides = (match: MatchState) => Object.keys(match.pinned).length > 0 || (match.benchIds ?? []).length > 0;
+
+/**
+ * The same match without the coach's lineup changes. One object per setup, whatever the changes, so
+ * the plan cache finds it again after every swap instead of planning it anew.
+ */
+const baselines = new Map<string, MatchState>();
+function baselineMatch(match: MatchState): MatchState {
+  const base = { ...match, pinned: {}, benchIds: [] };
+  const key = JSON.stringify(base);
+  const known = baselines.get(key);
+  if (known) return known;
+  if (baselines.size > 20) baselines.clear();
+  baselines.set(key, base);
+  return base;
+}
+
+export function usePlan(opts: { baseline?: boolean } = {}): PlanState & {
+  /**
+   * With `baseline`: the best plan without the coach's lineup changes, to compare with. null when there
+   * are no changes; undefined while it is being made.
+   */
+  baseline?: Plan | null;
+} {
   const squad = useStore((s) => s.squad);
   const match = useStore((s) => s.match);
+  const played = useStore((s) => s.played);
   const focused = useIsFocused();
 
-  const [inputs, setInputs] = useState<Inputs>({ squad, match });
-  if (focused && (inputs.squad !== squad || inputs.match !== match)) setInputs({ squad, match });
+  const [inputs, setInputs] = useState<Inputs>({ squad, match, played });
+  if (focused && (inputs.squad !== squad || inputs.match !== match || inputs.played !== played)) setInputs({ squad, match, played });
 
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const result = cached(inputs);
   useEffect(() => (cached(inputs) ? undefined : plan(inputs, rerender)), [inputs]);
 
-  if (result) return { ...result, pending: false };
-  if (latest) return { ...latest, pending: true };
-  return { formation: getFormation(inputs.match.formationId), players: availablePlayers(inputs.squad, inputs.match), pending: true };
+  // the best plan without the coach's changes, made after (and not instead of) the plan itself
+  const baseMatch = opts.baseline && hasOverrides(inputs.match) ? baselineMatch(inputs.match) : undefined;
+  const baseInputs = baseMatch && { squad: inputs.squad, match: baseMatch, played: inputs.played };
+  const baseResult = baseInputs ? cached(baseInputs) : undefined;
+  const mainDone = result !== undefined;
+  useEffect(() => {
+    if (!baseMatch || !mainDone) return undefined;
+    const base = { squad: inputs.squad, match: baseMatch, played: inputs.played };
+    return cached(base) ? undefined : plan(base, rerender, false);
+  }, [inputs, baseMatch, mainDone]);
+  const baseline = baseMatch ? baseResult?.plan : null;
+
+  if (result) return { ...result, pending: false, baseline };
+  if (latest) return { ...latest, pending: true, baseline };
+  return { formation: getFormation(inputs.match.formationId), players: availablePlayers(inputs.squad, inputs.match), pending: true, baseline };
 }

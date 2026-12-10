@@ -1,15 +1,17 @@
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { APP_NAME } from '../config/app';
-import type { MemberView } from '../core';
+import { canClaimAdmin, type MemberView } from '../core';
 import { useStrings } from '../i18n';
 import { copyText, shareText } from '../share/share';
 import { useStore } from '../state/store';
 import { isCloudEnabled } from '../sync/api';
 import { formatSeen, parseInviteCode } from '../sync/helpers';
 import {
+  claimAdmin,
   createTeam,
   currentInviteUrl,
+  setAdmin,
   deleteTeamForEveryone,
   errorMessage,
   leaveTeam,
@@ -17,7 +19,7 @@ import {
   removeMember,
   resetInvite,
 } from '../sync/teams';
-import { Button, Card, ConfirmButton, Grow, Heading, Muted, Notice, Row, Screen, Text, TextField } from '../ui/components';
+import { Button, Card, Chip, ConfirmButton, Grow, Heading, Muted, Notice, Row, Screen, Text, TextField } from '../ui/components';
 
 /** Back to where the coach came from, or to the squad when the screen was opened directly. */
 const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
@@ -97,6 +99,9 @@ function SharedTeam() {
   const [error, setError] = useState('');
   const [confirmName, setConfirmName] = useState('');
   const [showDelete, setShowDelete] = useState(false);
+  // the members list is the freshest word on who is admin; the stored flag until it has loaded
+  const storedAdmin = team.admin !== false;
+  const amAdmin = members?.find((m) => m.id === team.memberId)?.admin ?? storedAdmin;
 
   const refresh = useCallback(async () => {
     try {
@@ -154,10 +159,24 @@ function SharedTeam() {
         {members?.map((m) => (
           <Row key={m.id} justify="space-between" wrap={false}>
             <Grow>
-              <Text>{m.id === team.memberId ? t.you(m.displayName) : m.displayName}</Text>
+              <Text>
+                {m.id === team.memberId ? t.you(m.displayName) : m.displayName}
+                {m.admin ? ` · ${t.admin}` : ''}
+              </Text>
               <Muted>{t.lastSeen(formatSeen(m.lastSeenAt, new Date(), t.seen, s.locale))}</Muted>
+              {amAdmin && (
+                <Row>
+                  <Chip
+                    label={m.admin ? t.removeAdmin : t.makeAdmin}
+                    onPress={run(async () => {
+                      await setAdmin(m.id, !m.admin);
+                      await refresh();
+                    })}
+                  />
+                </Row>
+              )}
             </Grow>
-            {m.id !== team.memberId && (
+            {amAdmin && m.id !== team.memberId && (
               <ConfirmButton
                 label={s.common.remove}
                 confirmLabel={t.removeConfirm}
@@ -170,6 +189,20 @@ function SharedTeam() {
             )}
           </Row>
         ))}
+        <Muted>{t.adminsExplain}</Muted>
+        {members && !amAdmin && canClaimAdmin(members) && (
+          <>
+            <Muted>{t.becomeAdminExplain}</Muted>
+            <Button
+              label={t.becomeAdmin}
+              kind="secondary"
+              onPress={run(async () => {
+                await claimAdmin();
+                await refresh();
+              })}
+            />
+          </>
+        )}
       </Card>
 
       {status ? <Notice>{status}</Notice> : null}
@@ -183,7 +216,9 @@ function SharedTeam() {
           close();
         })}
       />
-      {!showDelete ? (
+      {!amAdmin ? (
+        <Muted>{t.deleteAdminOnly}</Muted>
+      ) : !showDelete ? (
         <Button label={t.deleteOpen} kind="secondary" onPress={() => setShowDelete(true)} />
       ) : (
         <Card>

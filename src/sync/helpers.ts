@@ -1,9 +1,14 @@
-import type { TeamWithToken } from '../core';
+import type { TeamView, TeamWithToken } from '../core';
 import type { TeamLink } from '../state/persisted';
 
 /** This device's membership, from the answer to creating or joining a team. */
 export function toLink({ team, token }: TeamWithToken): TeamLink {
-  return { id: team.id, name: team.name, inviteCode: team.inviteCode, token, memberId: team.you, version: team.version };
+  return { id: team.id, name: team.name, inviteCode: team.inviteCode, token, memberId: team.you, version: team.version, admin: isAdmin(team) };
+}
+
+/** Whether the caller is an admin; a server from before admins says nothing, and then everyone is. */
+export function isAdmin(team: TeamView): boolean {
+  return team.members.find((m) => m.id === team.you)?.admin ?? true;
 }
 
 /** The invite code in a pasted link or code, or undefined. */

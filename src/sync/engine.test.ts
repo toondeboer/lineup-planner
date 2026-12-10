@@ -18,7 +18,7 @@ afterEach(() => engines.splice(0).forEach((e) => e.stop()));
 /** A phone: its own store, API connection and sync engine. */
 function phone(server: TestServer) {
   const { api, net } = server.client();
-  const store = createStore<SyncedState>(() => ({ squad: [], match: emptyMatch, team: null, sync: emptySync }));
+  const store = createStore<SyncedState>(() => ({ squad: [], match: emptyMatch, played: [], team: null, sync: emptySync }));
   const status = createSyncStatus();
   const engine = createSyncEngine(store, api, status, { debounceMs: 0, retryMs: 10 });
   engines.push(engine);
@@ -67,6 +67,43 @@ describe('sync engine', () => {
     expect(b.get().match.formationId).toBe('442');
     expect(b.get().team?.version).toBe(a.get().team?.version);
     expect(b.get().sync).toEqual(emptySync);
+  });
+
+  it('shares played matches and the season start, and deletes them everywhere', async () => {
+    const { a, b } = await twoCoaches();
+    const played = {
+      id: 'm1',
+      date: '2026-09-06',
+      matchMinutes: 90,
+      players: { p1: { played: 90, bench: 0, benchStart: false }, p3: { played: 45, bench: 45, benchStart: true } },
+    };
+    a.edit((s) => ({ played: [played], match: { ...s.match, seasonStart: '2026-08-01' } }));
+    await a.settle();
+    expect(a.get().sync).toEqual(emptySync);
+    await b.engine.syncNow();
+    // the server notes who saved it
+    expect(b.get().played).toMatchObject([{ ...played, changedBy: 'A' }]);
+    expect(b.get().match.seasonStart).toBe('2026-08-01');
+
+    // only admins delete history: B's delete is refused, and the match comes back
+    b.edit(() => ({ played: [] }));
+    await b.settle();
+    await b.engine.syncNow();
+    expect(b.get().played.map((m) => m.id)).toEqual(['m1']);
+    expect(b.get().sync).toEqual(emptySync);
+
+    // A created the team, so A is admin
+    a.edit(() => ({ played: [] }));
+    await a.settle();
+    await b.engine.syncNow();
+    expect(b.get().played).toEqual([]);
+  });
+
+  it('refuses impossible minutes from a phone', async () => {
+    const { a } = await twoCoaches();
+    const bad = { id: 'm2', date: '2026-09-06', matchMinutes: 90, players: { p1: { played: 80, bench: 30, benchStart: false } } };
+    await expect(a.api.putPlayed(a.get().team!.token, bad)).rejects.toMatchObject({ status: 400, code: 'invalid_played' });
+    await expect(a.api.patchMatch(a.get().team!.token, { seasonStart: 'soon' })).rejects.toMatchObject({ code: 'invalid_seasonStart' });
   });
 
   it('removes a deleted player everywhere, including from the match', async () => {

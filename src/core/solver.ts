@@ -2,6 +2,7 @@ import { penalty } from './fit';
 import { candidateSizings, fairnessCost, type GroupSizing } from './groups';
 import { MAX_FLEXIBLE_GROUP, PIN_VIOLATION, SHIFT_COST, makePins, solveGroup, type GroupSolution } from './groupSolver';
 import { Assignment } from './hungarian';
+import type { SeasonInput } from './season';
 import type { Player, Slot } from './types';
 import { segmentBounds } from './windows';
 
@@ -44,7 +45,18 @@ export interface LineupInput {
    * many as there is room for count, the last ones in the list first.
    */
   fullTime?: string[];
-  /** Picks one of the equally good plans; without it the first one is used. */
+  /**
+   * Players who must start on the bench (the coach moved them there). Only as many as there are bench
+   * places count, the last ones in the list first.
+   */
+  bench?: string[];
+  /**
+   * The season so far. Among the plans that are equally good on the pitch, prefer the one that gives
+   * the most minutes to whoever is owed most, and after that puts those who started on the bench least
+   * often on the bench at kick-off. Never changes how good the plan is.
+   */
+  season?: SeasonInput;
+  /** Picks one of the equally good plans; without it the first one is used (the season's best). */
   seed?: number;
   /** Stop searching after this long and use the best plan found so far. */
   timeLimitMs?: number;
@@ -177,6 +189,11 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
   const wanted = (input.fullTime ?? []).filter((id) => rowOf.has(id));
   const mustPlayFull = new Uint8Array(n);
   if (room > 0) for (const id of wanted.slice(-room)) mustPlayFull[rowOf.get(id)!] = 1;
+  // each rotation group has one player on the bench at kick-off
+  const benchPlaces = Math.min(...sizings.map((s) => s.groupSizes.length));
+  const mustBench = new Uint8Array(n);
+  const benched = (input.bench ?? []).filter((id) => rowOf.has(id) && !mustPlayFull[rowOf.get(id)!]);
+  if (benchPlaces > 0) for (const id of benched.slice(-benchPlaces)) mustBench[rowOf.get(id)!] = 1;
   const unitsOf = (sizing: GroupSizing): Unit[] => {
     const units: Unit[] = [];
     let start = 0;
@@ -233,6 +250,7 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
       if (pinKeyOfRow[r] >= 0 && pinKeyOfRow[r] !== startKey) c += PIN_VIOLATION;
       if (pinnedStart >= 0 && pinnedStart !== r) c += PIN_VIOLATION;
       if (mustPlayFull[r] && onPitch < M) c += PIN_VIOLATION;
+      if (mustBench[r] && startKey >= 0) c += PIN_VIOLATION;
       col[r] = c;
     }
     columns.push(col);
@@ -280,6 +298,8 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
           c = first * (penK[r * K + pinKey] - lambda[pinKey]) + (minutes - first) * cheapest;
         }
         if (mustPlayFull[r] && !unit.full) c += PIN_VIOLATION;
+        // member 0 of a rotation group is the one on the bench at kick-off
+        if (mustBench[r] && (unit.full || m !== 0)) c += PIN_VIOLATION;
         cols[m * n + r] = c;
       }
     }
@@ -538,15 +558,62 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
 
   if (candidates.length === 0 || best >= PIN_VIOLATION) throw new Error('Could not plan around the pinned starters');
 
+  // --- the season's choice among equally good assignments ------------------------------------------
+  const season = input.season ? seasonRows(input.season, players) : undefined;
+  /**
+   * For a template, the assignment of players to tracks that is best for the season among the ones
+   * with the lowest cost. Exact, in three assignment solves: after a solve, an assignment has the lowest
+   * cost exactly when it uses only "tight" pairs (cost = row dual + column dual), so the next solve may
+   * only use those pairs (others cost `BLOCKED`) and minimises the next rule.
+   */
+  const seasonOrder = (candidate: Candidate): Int32Array | undefined => {
+    if (!season) return undefined;
+    const { units } = candidate.partition;
+    units.forEach((unit, i) => writeFixed(i, unit, candidate.patterns[i]));
+    const rules = [
+      (unit: Unit, m: number, r: number) => (season.maxOwed - season.owed[r]) * (unit.full ? M : M - unit.segments[m]),
+      (unit: Unit, m: number, r: number) => (!unit.full && m === 0 ? season.benchStarts[r] : 0),
+    ];
+    const cost = C.slice();
+    const next = new Float64Array(n * n);
+    const u = new Float64Array(n);
+    const v = new Float64Array(n);
+    for (const rule of rules) {
+      if (H.solve(cost) === Infinity) return undefined;
+      H.copyDuals(u, v);
+      for (const unit of units) {
+        for (let m = 0; m < unit.members; m++) {
+          const j = unit.start + m;
+          for (let r = 0; r < n; r++) {
+            const tight = Math.abs(cost[r * n + j] - u[r] - v[j]) < 0.5;
+            next[r * n + j] = tight ? rule(unit, m, r) : BLOCKED;
+          }
+        }
+      }
+      cost.set(next);
+    }
+    if (H.solve(cost) >= BLOCKED) return undefined;
+    return H.rowOfCol.slice();
+  };
+  const variants = season
+    ? candidates.flatMap((c) => {
+        const rowOfCol = seasonOrder(c);
+        return rowOfCol ? [c, { ...c, rowOfCol }] : [c];
+      })
+    : candidates;
+
   // --- turn templates into groups, polish, and pick ----------------------------------------------
   const pins = Object.keys(input.pinned).length > 0 ? makePins(input.pinned) : undefined;
-  const plans = candidates.map((candidate) => {
+  const plans = variants.map((candidate) => {
     const groups = toGroups(candidate, players, keys, (pattern, m, row) => columns[pattern.columns![m]][row]);
     if (!strict) {
       for (const group of groups) {
         const g = group.solution.order.length;
         if (g < 3 || g > MAX_FLEXIBLE_GROUP) continue;
         const flexible = solveGroup(group.solution.order, group.slots, group.segments, { pins, strict: false });
+        // a player the coach moved to the bench must stay the one who starts there
+        const benchedHere = group.solution.order.find((p) => mustBench[rowOf.get(p.id)!]);
+        if (benchedHere && flexible.order[0]?.id !== benchedHere.id) continue;
         if (flexible.cost < group.solution.cost - 0.5) group.solution = flexible;
       }
     }
@@ -561,11 +628,51 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
     seen.add(signature);
     return true;
   });
+  if (season) {
+    // stable: equal season scores keep the search's order
+    const scored = finalists.map((p) => ({ p, score: seasonScore(p.groups, season, rowOf, M) }));
+    scored.sort((a, b) => a.score[0] - b.score[0] || a.score[1] - b.score[1]);
+    finalists.splice(0, finalists.length, ...scored.map((s) => s.p));
+  }
   const pick = finalists[(input.seed ?? 0) % finalists.length];
   const fullTimeOptions = [
     ...new Set(finalists.flatMap((p) => p.groups.filter((g) => g.solution.order.length === 1).map((g) => g.solution.order[0].id))),
   ];
   return { groups: pick.groups, cost: pick.cost, optimal: !timedOut, alternatives: finalists.length, fullTimeOptions };
+}
+
+/** Cost of a pair the next season rule may not use: more than any season cost can add up to. */
+const BLOCKED = 1e12;
+
+interface SeasonRows {
+  /** Minutes owed per row, rounded to whole minutes so the rules stay exact. */
+  owed: Float64Array;
+  maxOwed: number;
+  benchStarts: Float64Array;
+}
+
+function seasonRows(season: SeasonInput, players: Player[]): SeasonRows {
+  const owed = Float64Array.from(players, (p) => Math.round(season.owed[p.id] ?? 0));
+  const benchStarts = Float64Array.from(players, (p) => Math.max(0, Math.round(season.benchStarts[p.id] ?? 0)));
+  return { owed, maxOwed: Math.max(...owed), benchStarts };
+}
+
+/**
+ * How well a finished plan suits the season, lower is better: first minutes given to those owed less
+ * than the most-owed player, then kick-off bench places for those who already had many.
+ */
+function seasonScore(groups: SolvedGroup[], season: SeasonRows, rowOf: Map<string, number>, M: number): [number, number] {
+  let minutes = 0;
+  let bench = 0;
+  for (const { solution, segments } of groups) {
+    const { order } = solution;
+    order.forEach((player, k) => {
+      const r = rowOf.get(player.id)!;
+      minutes += (season.maxOwed - season.owed[r]) * (order.length === 1 ? M : M - segments[k]);
+      if (order.length > 1 && k === 0) bench += season.benchStarts[r];
+    });
+  }
+  return [minutes, bench];
 }
 
 /** The splits of the squad into rotation groups with the most equal playing time. */

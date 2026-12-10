@@ -38,13 +38,11 @@ Still open from the README status table: image sharing on a phone, and everythin
 
 ### Now: make match day reliable
 
-- [ ] **Live match mode** (H / M). The coach uses the app *during* the match, not only before it:
-  - match clock (start, pause at half-time), with the next substitution shown in a big card
-  - vibration and a local notification shortly before each substitution minute
-  - mark a substitution as done; a "who is on the pitch now" view
-- [ ] **Re-plan mid-match** (H / L). Handles injuries, a red card, a player arriving late or leaving early. The core
-  needs a "plan from minute X with a fixed history" mode that rebalances the remaining minutes. This is the feature
-  coaches will miss most once live mode exists.
+- [x] **After the match** (H / M). The app is used before the match to plan and after it to confirm: "As planned"
+  saves the minutes in one tap; "Something went differently" asks what (a substitution at another minute or not
+  at all, someone leaving injured or sent off, someone who didn't play) and lets the coach correct any player.
+  Deliberately **not** planned: a live match mode (clock, alerts) or re-planning during the match; the app stays a
+  before-and-after tool.
 - [ ] **Per-player constraints** (H / M): "plays the whole match", "max N minutes" (fitness, back from injury),
   "arrives at 30'", "not on the bench at kick-off". It extends `PlanInput`; the group sizing must handle
   players with fixed minutes.
@@ -56,9 +54,11 @@ Still open from the README status table: image sharing on a phone, and everythin
 
 ### Next: fairness across a season and a wider audience
 
-- [ ] **Match history and season minutes** (H / M). Save each played plan with its date and opponent. Show each
-  player's total minutes, starts and bench-at-kick-off count over the season. Feed this back into the planner so
-  whoever started on the bench last week starts this week. This makes fairness visible to players and parents.
+- [x] **Match history and season minutes** (H / M). Played matches are saved with the score, scorers and assists
+  (and shared with the team). The Stats tab has a sortable table per player (minutes, bench, owed, ratios, goals,
+  assists) and the team's results; goalkeepers' minutes don't count for minutes owed. Among
+  equally good plans the planner gives the extra minutes to whoever is owed most, then starts on the bench whoever
+  did so least often. Still open: an opponent name per match, and editing a saved match's minutes.
 - [ ] **Configurable match format** (H / M). Match length (e.g. 2 × 35, 4 × 15 quarters) and team size (6v6, 8v8,
   9v9). Youth football is the largest group of coaches with unlimited substitutions and an equal-minutes rule. The
   core already takes `matchMinutes`, but `OUTFIELD_SLOTS = 10` is hard-coded (see the technical items).
@@ -87,7 +87,8 @@ Still open from the README status table: image sharing on a phone, and everythin
 - [ ] **Collect availability from players** (M / L). Share a link in the team WhatsApp; players tap "in" or "out",
   and the match tab fills itself.
 - [ ] **Printable team sheet / PDF** (L / S) for the dressing room or the referee.
-- [ ] **Drag and drop on the pitch** to swap starters, and pin a whole rotation group (L / M).
+- [x] **Drag and drop on the pitch** to swap starters, or a starter with a bench player (tap two players works
+  too). Still open: pin a whole rotation group.
 - [ ] **App Store / Play Store release** (M / M). Done: bundle ID and package name, `eas.json`, export
   compliance, iOS TestFlight (internal). Parked: external TestFlight testers (texts ready in
   [docs/release.md](docs/release.md)). Still open: Android and Play Console, store listing, screenshots, privacy
@@ -191,6 +192,6 @@ Still open from the README status table: image sharing on a phone, and everythin
 
 1. Lint, and time the planner on a real phone (the "equal" rotation first).
 2. ~~Backup and restore, plus persistence migrations~~ (done).
-3. Live match mode, then mid-match re-planning (the biggest match-day value).
+3. ~~After-the-match confirmation and season minutes~~ (done; no live match mode).
 4. Configurable match format (with the 11-a-side generalisation) and Dutch translation (widens the audience).
-5. Match history and season minutes, then multiple teams, sync and a store release.
+5. Multiple teams and a store release.

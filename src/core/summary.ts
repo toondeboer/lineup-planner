@@ -1,4 +1,4 @@
-import { planGroupSizes, OUTFIELD_SLOTS } from './groups';
+import { maxOutfieldPlayers, OUTFIELD_SLOTS, placesOf, planGroupSizes } from './groups';
 
 const SHARES: Record<number, string> = { 2: '½', 3: '⅔', 4: '¾', 5: '⅘', 6: '⅚' };
 
@@ -21,9 +21,10 @@ export const ENGLISH_ROTATION_TEXT: RotationText = {
   groups: (count, parts) => `${count} rotation group${count === 1 ? '' : 's'}: ${parts}.`,
 };
 
-export function shareLabel(groupSize: number, text: RotationText = ENGLISH_ROTATION_TEXT): string {
+/** The share of the match a group's members play: "¾", or "3/7" for 7 players on 3 places. */
+export function shareLabel(groupSize: number, text: RotationText = ENGLISH_ROTATION_TEXT, places = groupSize - 1): string {
   if (groupSize === 1) return text.wholeMatch;
-  return SHARES[groupSize] ?? `${groupSize - 1}/${groupSize}`;
+  return (places === groupSize - 1 ? SHARES[groupSize] : undefined) ?? `${places}/${groupSize}`;
 }
 
 /**
@@ -35,16 +36,21 @@ export function describeRotation(
   keepers = 1,
   text: RotationText = ENGLISH_ROTATION_TEXT,
   slots = OUTFIELD_SLOTS,
+  matchMinutes = 90,
 ): string {
   const outfield = players - keepers;
   if (outfield < slots) return text.needAtLeast(slots + keepers, players);
-  if (outfield > 2 * slots) return text.tooMany(2 * slots + keepers);
-  const { groupSizes, fullTime } = planGroupSizes(outfield, { slots });
+  const most = maxOutfieldPlayers(slots, matchMinutes);
+  if (outfield > most) return text.tooMany(most + keepers);
+  const sizing = planGroupSizes(outfield, { slots, matchMinutes });
+  const { groupSizes, fullTime } = sizing;
   if (groupSizes.length === 0) return text.noSubstitutes;
   const parts: string[] = [];
-  for (const size of [...new Set(groupSizes)]) {
-    const count = groupSizes.filter((g) => g === size).length;
-    parts.push(`${count} × ${size} (${shareLabel(size, text)})`);
+  const kinds = groupSizes.map((g, i) => [g, placesOf(sizing, i)] as const);
+  for (const kind of new Set(kinds.map(([g, p]) => `${g}/${p}`))) {
+    const [size, places] = kind.split('/').map(Number);
+    const count = kinds.filter(([g, p]) => g === size && p === places).length;
+    parts.push(`${count} × ${size} (${shareLabel(size, text, places)})`);
   }
   if (fullTime > 0) parts.push(text.fullMatch(fullTime));
   return text.groups(groupSizes.length, parts.join(', '));

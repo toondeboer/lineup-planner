@@ -16,8 +16,14 @@ occasional guests (saved once, picked per match). Targets web, iOS and Android f
 - Outfield players are bundled into groups of 3 or 4 (sometimes 2, or up to 6 for small squads).
   A group of size `g` covers `g - 1` places, so one member is always on the bench and everyone
   plays `(g - 1) / g` of the match: ½, ⅔, ¾ (or 4/5, 5/6 for small squads).
-- With N outfield players and P outfield places there are N − P groups, so at most 2P outfield players.
-  Mixed sizes are fine (14 players = 4+4+3+3).
+- With N outfield players and P outfield places there are N − P groups. Mixed sizes are fine (14 players =
+  4+4+3+3).
+- More than 2P outfield players (10 at 5 v 5 is normal in youth football): then *rolling* groups rest several
+  members at once. A group of g on p places cuts the match into g equal parts; each member rests g − p parts
+  in a row, and at every cut one comes on for one going off, so each plays p / g. The planner takes the
+  fairest split whose rolling parts last at least 5 minutes (`MIN_ROLLING_SEGMENT`): 9 on 4 places in 2 × 20
+  is 7 on 3 places plus 2 on 1 (17–18 and 20 minutes); in 2 × 25 all 9 share the 4 places. Up to
+  P × (match minutes ÷ 5) outfield players. Squads up to 2P plan exactly as before.
 - Substitutions happen at even fractions of the match, rounded down: groups of 4 swap at
   22', 45', 67'; groups of 3 at 30', 60'; groups of 2 at half-time; groups of 6 every 15'.
 

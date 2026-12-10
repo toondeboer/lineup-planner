@@ -12,12 +12,16 @@ describe('describeRotation', () => {
   it('handles no substitutes and bad sizes', () => {
     expect(describeRotation(11)).toMatch(/groups|No substitutes/);
     expect(describeRotation(5)).toMatch(/at least 11/);
-    expect(describeRotation(30)).toMatch(/Too many/);
+    expect(describeRotation(200)).toMatch(/Too many/);
   });
   it('counts the places of smaller team sizes', () => {
     // 6 v 6: 5 outfield places
     expect(describeRotation(5, 1, undefined, 5)).toBe('Need at least 6 players (have 5).');
     expect(describeRotation(8, 1, undefined, 5)).toBe('2 rotation groups: 1 × 4 (¾), 1 × 3 (⅔).');
-    expect(describeRotation(12, 1, undefined, 5)).toBe('Too many players: at most 11 can rotate.');
+    // 12 players for 5 places in 90 minutes: a group of 11 on 5 places, a swap every 8 minutes
+    expect(describeRotation(12, 1, undefined, 5)).toBe('1 rotation group: 1 × 11 (5/11).');
+    expect(describeRotation(10, 1, undefined, 4, 40)).toBe('2 rotation groups: 1 × 7 (3/7), 1 × 2 (½).');
+    // 2 × 10: at most 4 per place
+    expect(describeRotation(22, 1, undefined, 5, 20)).toBe('Too many players: at most 21 can rotate.');
   });
 });

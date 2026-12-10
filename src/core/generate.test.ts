@@ -186,8 +186,62 @@ describe('smaller team sizes', () => {
   it('rejects too few or too many players for the team size', () => {
     const formation = getFormation('6-212');
     expect(() => generatePlan({ formation, players: randomSquad(4, 1) })).toThrow();
-    expect(() => generatePlan({ formation, players: randomSquad(11, 1) })).toThrow();
-    expect(() => generatePlan({ formation, players: randomSquad(10, 1) })).not.toThrow();
+    // 2 × 10: at most 4 players per place (a swap every 5 minutes)
+    expect(() => generatePlan({ formation, players: randomSquad(21, 1), matchMinutes: 20 })).toThrow();
+    expect(() => generatePlan({ formation, players: randomSquad(20, 1), matchMinutes: 20 })).not.toThrow();
+  });
+
+  // more than twice as many outfield players as places: groups where several rest at once
+  const rolling = [
+    ['5-121', 9, 40],
+    ['5-121', 10, 40],
+    ['5-22', 9, 50],
+    ['6-212', 12, 60],
+    ['8-331', 16, 60],
+    ['8-331', 18, 60],
+  ] as const;
+  it.each(rolling)('%s with %i outfield players in %i minutes: rolling groups', (formationId, n, minutes) => {
+    const formation = getFormation(formationId);
+    const slots = teamSize(formation) - 1;
+    const players = randomSquad(n, n * 7 + minutes);
+    const plan = generatePlan({ formation, players, matchMinutes: minutes });
+    expect(plan.optimal).toBe(true);
+    const slotIds = formation.slots.map((s) => s.id).sort();
+    for (let minute = 0; minute < minutes; minute++) {
+      const lineup = lineupAt(plan, minute);
+      expect(Object.keys(lineup).sort()).toEqual(slotIds);
+      expect(new Set(Object.values(lineup)).size).toBe(slots + 1);
+    }
+    expect(Object.values(plan.minutes).reduce((a, b) => a + b, 0)).toBe((slots + 1) * minutes);
+    expect(plan.startingBench).toHaveLength(n - slots);
+    const everyone = [...plan.groups.flatMap((g) => g.memberIds), plan.goalkeepers[0].playerId];
+    expect(everyone.sort()).toEqual(players.map((p) => p.id).sort());
+    for (const group of plan.groups) {
+      const g = group.memberIds.length;
+      if (g === 1) continue;
+      // equal parts of at least 5 minutes, and each member plays their share of them
+      const bounds = [0, ...group.windows, minutes];
+      const parts = bounds.slice(1).map((end, i) => end - bounds[i]);
+      const places = group.slotIds.length;
+      if (places < g - 1) for (const part of parts) expect(part).toBeGreaterThanOrEqual(4);
+      for (const id of group.memberIds) expect(Math.abs(plan.minutes[id] - (minutes * places) / g)).toBeLessThan(2);
+    }
+    // one comes on and one goes off at each substitution, on the group's own minutes
+    const windows = new Set(plan.groups.flatMap((g) => g.windows));
+    for (const sub of plan.substitutions) expect(windows.has(sub.minute)).toBe(true);
+    expect(plan.substitutions).toHaveLength(plan.groups.reduce((a, g) => a + Math.max(0, g.memberIds.length - 1), 0));
+    // the most equal split there is for this squad
+    const sizes = plan.groups.map((g) => g.memberIds.length);
+    const used = { groupSizes: sizes.filter((g) => g > 1), groupPlaces: plan.groups.filter((g) => g.memberIds.length > 1).map((g) => g.slotIds.length), fullTime: sizes.filter((g) => g === 1).length, spread: 0 };
+    expect(fairnessCost(used, minutes)).toBeCloseTo(fairnessCost(planGroupSizes(n, { slots, matchMinutes: minutes }), minutes), 6);
+  });
+
+  it('keeps a player the coach moved to the bench there in a rolling group, and honours pins', () => {
+    const formation = getFormation('5-121');
+    const players = randomSquad(9, 5);
+    const plan = generatePlan({ formation, players, matchMinutes: 40, benchIds: ['p3'], pinned: { ST: 'p4' } });
+    expect(plan.startingBench).toContain('p3');
+    expect(plan.starting.ST).toBe('p4');
   });
 
   it('splits 8 v 8 with 10 outfield players into groups that each play the same share', () => {

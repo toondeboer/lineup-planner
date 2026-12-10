@@ -79,12 +79,14 @@ export function benchMarkers(plan: Plan, players: Player[], text: Strings['pitch
   return plan.startingBench.map((id) => {
     const group = rotationGroupOf(plan, { playerId: id });
     const on = plan.substitutions.find((s) => s.onId === id)?.minute;
+    // in a rolling group someone can come on and go off again later
+    const off = on === undefined ? undefined : plan.substitutions.find((s) => s.offId === id && s.minute > on)?.minute;
     return {
       id,
       name: nameOf(id),
       group,
       badge: keepers.has(id) ? 'GK' : group === undefined ? '' : groupLetter(group),
-      note: on === undefined ? undefined : text.onAt(on),
+      note: on === undefined ? undefined : off === undefined ? text.onAt(on) : text.onBetween(on, off),
       impact: moved?.[id],
     };
   });

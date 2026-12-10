@@ -62,7 +62,8 @@ Still open from the README status table: image sharing on a phone, and everythin
   teams. Still open: an opponent name per match.
 - [x] **Configurable match format** (H / M). Team sizes 5 v 5 to 11 v 11 with 3–4 formations each, halves or
   quarters of 5 to 60 minutes (at most 120 in all), breaks named after the quarter, and stats per full match
-  instead of per 90. Still open: substitutions that land on quarter breaks when a group's even split doesn't
+  instead of per 90. Squads with more than twice as many outfield players as places rotate in rolling groups
+  (several rest at once, each part at least 5 minutes). Still open: substitutions that land on quarter breaks when a group's even split doesn't
   (a group of 3 in 4 × 15 swaps at 20' and 40'), and more formations on request.
 - [x] **Dutch translation** (H / S–M). App, share message and errors in English and Dutch, with a language
   setting. Next: more languages (add a file in `src/i18n/` and to `supportedLocales` in app.config.ts).

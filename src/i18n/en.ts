@@ -201,6 +201,8 @@ export const en = {
     bench: 'Bench',
     offAt: (minute: number) => `off ${minute}'`,
     onAt: (minute: number) => `on ${minute}'`,
+    /** Comes on and goes off again (several rest at once in a big squad). */
+    onBetween: (on: number, off: number) => `on ${on}'–${off}'`,
     benchLabel: (names: string) => `Bench at kick-off: ${names}`,
     fullMatch: 'Plays the full match',
     group: (letter: string) => `Group ${letter}`,

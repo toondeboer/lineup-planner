@@ -166,12 +166,14 @@ function buildPlan(
     groups.push({ id: `G${index + 1}`, slotIds, memberIds: order.map((p) => p.id), windows });
     for (const [playerId, slot] of Object.entries(assignments[0])) starting[slot.id] = playerId;
     if (g === 1) return;
-    startingBench.push(order[0].id);
-    for (let k = 1; k < g; k++) {
+    // on the bench at kick-off: one member, or several in a rolling group
+    for (const p of order) if (!assignments[0][p.id]) startingBench.push(p.id);
+    // at every cut one member goes off and one comes on
+    for (let k = 1; k < assignments.length; k++) {
       const before = assignments[k - 1];
       const after = assignments[k];
-      const on = order[k - 1];
-      const off = order[k];
+      const on = order.find((p) => after[p.id] && !before[p.id])!;
+      const off = order.find((p) => before[p.id] && !after[p.id])!;
       const moves: PositionChange[] = [];
       for (const [playerId, slot] of Object.entries(after)) {
         if (playerId !== on.id && before[playerId] && before[playerId].id !== slot.id) {

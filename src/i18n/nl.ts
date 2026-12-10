@@ -203,6 +203,7 @@ export const nl: Strings = {
     bench: 'Bank',
     offAt: (minute) => `eruit ${minute}'`,
     onAt: (minute) => `erin ${minute}'`,
+    onBetween: (on, off) => `erin ${on}'–${off}'`,
     benchLabel: (names) => `Bank bij de aftrap: ${names}`,
     fullMatch: 'Speelt de hele wedstrijd',
     group: (letter) => `Groep ${letter}`,

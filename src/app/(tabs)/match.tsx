@@ -163,7 +163,7 @@ export default function MatchScreen() {
 
       <Card>
         <Heading>{t.playerCount(players.length)}</Heading>
-        <Muted>{describeRotation(players.length, keepers.length || 1, t.rotation, size - 1)}</Muted>
+        <Muted>{describeRotation(players.length, keepers.length || 1, t.rotation, size - 1, periods * periodMinutes)}</Muted>
       </Card>
     </Screen>
   );

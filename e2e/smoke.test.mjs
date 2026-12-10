@@ -398,3 +398,18 @@ test('8 v 8 in quarters: the format card, formations for the size, and breaks na
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('10 players at 5 v 5: more than twice the places, so several rest at once', async () => {
+  const ten = { ...saved, state: { ...saved.state, match: { ...saved.state.match, availableIds: squad.slice(0, 10).map((p) => p.id) } } };
+  const { page, errors } = await open('/match', ten);
+  await page.getByRole('button', { name: '5 v 5' }).click();
+  // a keeper and 9 outfield players on 4 places, 2 × 45: everyone plays 4/9, a swap every 10 minutes
+  await page.getByText('1 rotation group: 1 × 9 (4/9).').waitFor();
+  await page.getByRole('tab', { name: 'Plan' }).click();
+  await page.waitForSelector('[aria-label^="Slot GK"]');
+  assert.equal(await page.locator('[aria-label^="Slot "]').count(), 5);
+  assert.equal(await page.locator('[aria-label^="On the bench: "]').count(), 5);
+  await page.getByText("10'", { exact: true }).first().waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});

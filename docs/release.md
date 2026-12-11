@@ -2,7 +2,7 @@
 
 How Bench Logistics gets from `main` to testers' phones, where it stands, and what is parked.
 
-_Last updated: 2026-12-06._
+_Last updated: 2026-12-11._
 
 ## Status
 
@@ -11,8 +11,8 @@ _Last updated: 2026-12-06._
 | EAS project linked (`@toondeboer98/bench-logistics`) | done | done (same project) |
 | Development build ("Bench Log Dev") on a phone | done, iPhone | not started |
 | Sharing settings in EAS (`eas env:set`, all three environments) | done | done (shared) |
-| Production build uploaded | done (App Store Connect record "Bench Logistics") | not started |
-| Internal testing (TestFlight) | done: installed, release checklist passed | Play Console internal testing: not started |
+| Production build uploaded | done (App Store Connect record "Bench Logistics"); latest: build 8, 1.0.0 | not started |
+| Internal testing (TestFlight) | done: installed, release checklist passed; every build since goes to the internal group automatically | Play Console internal testing: not started |
 | External testers (other coaches) | **parked**; texts ready below | not started |
 | Store release | not started | not started |
 
@@ -85,11 +85,15 @@ The texts are in English like the app; translate them if the coaches prefer Dutc
 
 ## Still open before a store release
 
-- **Android**: development build (`npx eas-cli@latest build --profile development --platform android`), then a
-  Google Play developer account, the Play Console app and internal testing.
-- **App Store listing**: screenshots (also iPad ones while `ios.supportsTablet` is `true`, or turn it off),
-  age rating, the App Privacy questions (team and player names are stored on the server only when a team is
-  shared), a support URL and a contact address on the privacy screen.
-- **EAS Update channels**, so JavaScript fixes reach installed apps without a new build.
-- **Crash reporting** (see `ROADMAP.md`, Platform and delivery).
-- Invite links open the website, not the app (no universal links / app links yet).
+The full list, with the owner's decisions first (monetization, platforms, contact address, iPad), is in
+[ROADMAP.md → First App Store version](../ROADMAP.md#first-app-store-version). In short:
+
+- **Decisions**: monetization model and prices, iOS only or Android too, the contact address, iPad on or off.
+- **Must have**: in-app purchases and a paywall, privacy text and App Privacy label, the store listing and
+  screenshots, translated planner errors, crash reporting, EAS Update channels, an external TestFlight round,
+  device checks (WhatsApp image share, planner speed, VoiceOver), unique IDs.
+- **Should have**: quick ratings for squad players, a first-run guide, invite links that open the app, the
+  member key in secure storage, feedback and review prompts.
+
+Before submitting: the Paid Apps agreement, tax and bank details in App Store Connect (only when the app sells
+something), and the review notes above (text B), updated for purchases.

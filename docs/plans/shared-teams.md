@@ -1,7 +1,9 @@
 # Plan: shared teams (AWS: DynamoDB + Lambda, invite link)
 
 _Status: live since 2026-11-25 (PR #7): stack `lineup-planner` in eu-central-1, web app on lineup.toondeboer.com.
-Covers the ROADMAP item "Cloud sync and shared squads"._
+Covers the ROADMAP item "Cloud sync and shared squads". This is the original plan; later additions (played
+matches and their history, admins, match format, limits, several teams per phone) are described in the README.
+Last checked: 2026-12-11._
 
 ## Goal
 
@@ -20,11 +22,11 @@ People who never share keep using the app exactly as they do today: local only, 
 | API | **One Lambda function with a function URL** (Node.js, TypeScript, arm64) | 1M requests a month are free. No API Gateway, whose free tier only lasts 12 months. |
 | Identity | A **member token** per device, issued when the device creates or joins a team | No Cognito and no signup. The app sends the token with every request. The table stores only its SHA-256 hash. |
 | Access | A **secret invite link** per team (128-bit random code) | Can't be guessed, any member can reset it, joining takes one tap. |
-| Who can edit | All members are equal editors in v1 | Matches "anyone can update". No team ends up orphaned when one coach loses their phone. |
+| Who can edit | All members edit the squad and match; since PR #21, **admins** (the coach who shared the team) also delete played matches or the team and remove coaches | No team ends up orphaned: when no admin has used the app for 30 days, any coach can become admin. |
 | What is shared | Squad **and** the upcoming match | Agreed. When two coaches change the same part at the same time, the last write wins. |
 | Seeing others' changes | **Polling**: a cheap version check every 15 s while the app is open and visible, and on returning to the app | WebSockets (API Gateway) are only free for 12 months. With 2 or 3 coaches, a few seconds' delay is fine. |
 | Local data | The Zustand store is what the UI reads and works as an offline cache | Planner, screens and tests don't change. Pitch-side reception is poor. |
-| Teams per device | One active team in v1 | "Multiple teams per coach" is a separate roadmap item; the table already supports it. |
+| Teams per device | One in v1; **several since PR #26** (only the open team syncs) | The table needed no change: each team has its own member token on the phone. |
 
 **Expected cost: $0 a month.** Two safety nets are part of the infrastructure template:
 
@@ -185,5 +187,6 @@ smoke test (runs with no backend). Test end to end with two browsers, then two p
 - Native app links (`https://…/join/…` opening the installed app needs associated domains). Until then,
   native users open the link in the browser or paste the code.
 - A read-only link for players, for example to collect availability (separate roadmap item).
-- Token in `expo-secure-store` on native; an owner role if a team wants one; several teams per device.
+- Token in `expo-secure-store` on native. (Admins and several teams per device were added later: PRs #21
+  and #26.)
 - DynamoDB TTL to clean up teams nobody has opened for a year.

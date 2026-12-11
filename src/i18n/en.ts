@@ -552,24 +552,25 @@ export const en = {
   privacy: {
     withoutHeading: 'Without sharing',
     without: [
-      "Your squad, ratings and match setup are stored only on this phone (or in this browser). Nothing is sent anywhere. Clearing the app's data or the browser's site data removes them.",
+      "Your teams, squads, ratings, match setup and played matches are stored only on this phone (or in this browser). Nothing is sent anywhere. Clearing the app's data or the browser's site data removes them.",
     ],
     sharedHeading: 'When you share a team',
     shared: [
-      "The team is stored on a server so that its coaches can work on it together. It holds: the team name, the names you give the coaches who join, when each coach last opened the app, the players' names and position ratings, and the setup of the upcoming match (availability, guests, formation, keepers).",
-      'There are no accounts, email addresses or passwords. Each phone gets a secret key when it joins; the server keeps only a scrambled form of it. The server does not track you and keeps no record of what you change, only the current team.',
+      "The team is stored on a server so that its coaches can work on it together. It holds: the team name, the names you give the coaches who join, which coaches are admins, when each coach last opened the app, the players' names and position ratings, the setup of the upcoming match (availability, guests, match format, formation, keepers, players who arrive late or leave early), and the played matches (date, score, scorers and assists, each player's minutes).",
+      "For each played match the server also keeps which coach saved it and when, and the last 20 earlier versions, so a mistake can be undone. A deleted match can be restored for 60 days. Nothing else about what you change is recorded.",
+      'There are no accounts, email addresses or passwords. Each phone gets a secret key when it joins; the server keeps only a scrambled form of it. The server does not track you.',
       'The server runs on Amazon Web Services in Frankfurt, Germany, so the data stays in the EU. Technical logs contain no names and are deleted after 14 days.',
     ],
     whoHeading: 'Who can see it',
     who: [
-      'Everyone who joined with the invite link can see and change the whole team, including the ratings. Share the link with coaches only, not in a group with players or parents. You can make a new link at any time; the old one then stops working.',
+      'Everyone who joined with the invite link can see and change the whole team, including the ratings; only admins can delete played matches or the team, and remove coaches. Share the link with coaches only, not in a group with players or parents. You can make a new link at any time; the old one then stops working.',
       'For youth teams, consider using first names or nicknames for the players.',
     ],
     removingHeading: 'Removing it',
     removing: [
-      'On the team screen, "Delete team for everyone" removes the team from the server straight away. When the last coach leaves, the team is removed too. A coach who leaves or is removed is taken off the coaches list. Each phone keeps its own copy of the squad until you remove it there.',
+      'On the team screen, an admin can use "Delete team for everyone" to remove the team from the server straight away, with its played matches and their history. When the last coach leaves, the team is removed too. A coach who leaves or is removed is taken off the coaches list. Each phone keeps its own copy of the squad until you remove it there.',
     ],
-    updated: 'Last updated: 25 November 2026.',
+    updated: 'Last updated: 11 December 2026.',
   },
 };
 

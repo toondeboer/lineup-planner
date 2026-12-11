@@ -567,23 +567,24 @@ export const nl: Strings = {
   privacy: {
     withoutHeading: 'Zonder delen',
     without: [
-      'Je selectie, beoordelingen en wedstrijdinstellingen staan alleen op deze telefoon (of in deze browser). Er wordt niets verstuurd. Als je de gegevens van de app of de sitegegevens van de browser wist, zijn ze weg.',
+      'Je teams, selecties, beoordelingen, wedstrijdinstellingen en gespeelde wedstrijden staan alleen op deze telefoon (of in deze browser). Er wordt niets verstuurd. Als je de gegevens van de app of de sitegegevens van de browser wist, zijn ze weg.',
     ],
     sharedHeading: 'Als je een team deelt',
     shared: [
-      'Het team wordt op een server bewaard, zodat de trainers er samen aan kunnen werken. Daarin staan: de teamnaam, de namen die de trainers opgeven als ze lid worden, wanneer elke trainer de app voor het laatst opende, de namen van de spelers en hun beoordelingen per positie, en de instellingen van de komende wedstrijd (wie er zijn, gastspelers, formatie, keepers).',
-      'Er zijn geen accounts, e-mailadressen of wachtwoorden. Elke telefoon krijgt een geheime sleutel als hij lid wordt; de server bewaart daarvan alleen een versleutelde vorm. De server volgt je niet en houdt niet bij wat je wijzigt, alleen het huidige team.',
+      'Het team wordt op een server bewaard, zodat de trainers er samen aan kunnen werken. Daarin staan: de teamnaam, de namen die de trainers opgeven als ze lid worden, wie beheerder is, wanneer elke trainer de app voor het laatst opende, de namen van de spelers en hun beoordelingen per positie, de instellingen van de komende wedstrijd (wie er zijn, gastspelers, wedstrijdvorm, formatie, keepers, spelers die later komen of eerder weg moeten), en de gespeelde wedstrijden (datum, uitslag, doelpuntenmakers en assists, de minuten van elke speler).',
+      'Bij elke gespeelde wedstrijd bewaart de server ook welke trainer hem opsloeg en wanneer, en de laatste 20 eerdere versies, zodat een fout terug te draaien is. Een verwijderde wedstrijd kun je 60 dagen terugzetten. Verder wordt niets bijgehouden van wat je wijzigt.',
+      'Er zijn geen accounts, e-mailadressen of wachtwoorden. Elke telefoon krijgt een geheime sleutel als hij lid wordt; de server bewaart daarvan alleen een versleutelde vorm. De server volgt je niet.',
       'De server draait bij Amazon Web Services in Frankfurt, Duitsland, dus de gegevens blijven in de EU. Technische logboeken bevatten geen namen en worden na 14 dagen verwijderd.',
     ],
     whoHeading: 'Wie het kan zien',
     who: [
-      'Iedereen die met de uitnodigingslink lid is geworden kan het hele team zien en wijzigen, ook de beoordelingen. Deel de link alleen met trainers, niet in een groep met spelers of ouders. Je kunt altijd een nieuwe link maken; de oude werkt dan niet meer.',
+      'Iedereen die met de uitnodigingslink lid is geworden kan het hele team zien en wijzigen, ook de beoordelingen; alleen beheerders kunnen gespeelde wedstrijden of het team verwijderen en trainers verwijderen. Deel de link alleen met trainers, niet in een groep met spelers of ouders. Je kunt altijd een nieuwe link maken; de oude werkt dan niet meer.',
       'Gebruik bij jeugdteams bijvoorbeeld voornamen of bijnamen voor de spelers.',
     ],
     removingHeading: 'Verwijderen',
     removing: [
-      'Op het teamscherm verwijdert "Team voor iedereen verwijderen" het team meteen van de server. Als de laatste trainer vertrekt, wordt het team ook verwijderd. Een trainer die vertrekt of wordt verwijderd, gaat van de lijst met trainers af. Elke telefoon houdt een eigen kopie van de selectie totdat je die daar verwijdert.',
+      'Op het teamscherm kan een beheerder met "Team voor iedereen verwijderen" het team meteen van de server verwijderen, met de gespeelde wedstrijden en hun geschiedenis. Als de laatste trainer vertrekt, wordt het team ook verwijderd. Een trainer die vertrekt of wordt verwijderd, gaat van de lijst met trainers af. Elke telefoon houdt een eigen kopie van de selectie totdat je die daar verwijdert.',
     ],
-    updated: 'Laatst bijgewerkt: 25 november 2026.',
+    updated: 'Laatst bijgewerkt: 11 december 2026.',
   },
 };

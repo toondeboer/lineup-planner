@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyMatch, type Player } from '../core';
-import { availablePlayers, useStore } from './store';
+import { emptySync } from './persisted';
+import { allTeams, availablePlayers, MAX_TEAMS, teamName, useStore } from './store';
 
 // the store saves to AsyncStorage; keep that in memory here (vi.mock runs before the imports)
 vi.mock('@react-native-async-storage/async-storage', () => {
@@ -91,5 +92,87 @@ describe('restoreBackup', () => {
     const before = useStore.getState();
     expect(useStore.getState().restoreBackup([player('a')])).toEqual({ added: 0, updated: 0 });
     expect(useStore.getState()).toBe(before);
+  });
+});
+
+describe('teams on this phone', () => {
+  const link = { id: 't1', name: 'JO11-2', inviteCode: 'c'.repeat(32), token: 'secret', memberId: 'm1', version: 3 };
+  beforeEach(() => {
+    useStore.setState({ squad: [player('a')], match: { ...emptyMatch, availableIds: ['a'] }, played: [], team: null, sync: emptySync, teamKey: 'first', teamLabel: 'First', otherTeams: [] });
+  });
+
+  it('adds a team and keeps the open one as it was', () => {
+    expect(useStore.getState().addTeam(' Second ')).toBe(true);
+    const s = useStore.getState();
+    expect(s.teamLabel).toBe('Second');
+    expect(s.squad).toEqual([]);
+    expect(s.match).toEqual(emptyMatch);
+    expect(s.otherTeams).toMatchObject([{ key: 'first', label: 'First', squad: [player('a')] }]);
+    expect(allTeams(s).map((t) => [t.label, t.open])).toEqual([
+      ['Second', true],
+      ['First', false],
+    ]);
+  });
+
+  it('adds a team with the demo players, all available', () => {
+    useStore.getState().addTeam('Demo', true);
+    const { squad, match } = useStore.getState();
+    expect(squad).toHaveLength(15);
+    expect(match.availableIds).toEqual(squad.map((p) => p.id));
+  });
+
+  it('switches teams with everything that belongs to them, unsaved shared changes included', () => {
+    const sync = { ...emptySync, dirtyPlayerIds: ['a'] };
+    useStore.setState({ team: link, sync, played: [{ id: 'm1', date: '2026-09-01', matchMinutes: 90, players: {} }] });
+    useStore.getState().addTeam('Second');
+    useStore.getState().upsertPlayer(player('b'));
+    const second = useStore.getState().teamKey;
+    useStore.getState().switchTeam('first');
+    let s = useStore.getState();
+    expect(s.teamKey).toBe('first');
+    expect(s.squad).toEqual([player('a')]);
+    expect(s.team).toEqual(link);
+    expect(s.sync).toEqual(sync);
+    expect(s.played).toHaveLength(1);
+    useStore.getState().switchTeam(second);
+    s = useStore.getState();
+    expect(s.squad).toEqual([player('b')]);
+    expect(s.team).toBeNull();
+    expect(s.sync).toEqual(emptySync);
+    expect(s.otherTeams.map((t) => t.key)).toEqual(['first']);
+  });
+
+  it('renames the open team and the others', () => {
+    useStore.getState().addTeam('Second');
+    useStore.getState().renameTeam('first', '  Seniors ');
+    useStore.getState().renameTeam(useStore.getState().teamKey, 'JO11');
+    expect(useStore.getState().teamLabel).toBe('JO11');
+    expect(useStore.getState().otherTeams[0].label).toBe('Seniors');
+    expect(teamName({ label: '', team: link }, 'My team')).toBe('JO11-2');
+    expect(teamName({ label: '', team: null }, 'My team')).toBe('My team');
+  });
+
+  it('removes a team that is not shared, never the last one or a shared one', () => {
+    useStore.getState().removeTeam('first');
+    expect(useStore.getState().teamKey).toBe('first'); // the only team stays
+    useStore.getState().addTeam('Second');
+    useStore.getState().addTeam('Third');
+    useStore.getState().removeTeam('first');
+    expect(allTeams(useStore.getState()).map((t) => t.label)).toEqual(['Third', 'Second']);
+    // removing the open team opens another
+    useStore.getState().removeTeam(useStore.getState().teamKey);
+    expect(useStore.getState().teamLabel).toBe('Second');
+    expect(useStore.getState().otherTeams).toEqual([]);
+    // a shared team is left first, not removed
+    useStore.getState().addTeam('Fourth');
+    useStore.setState({ team: link });
+    useStore.getState().removeTeam(useStore.getState().teamKey);
+    expect(useStore.getState().teamLabel).toBe('Fourth');
+  });
+
+  it('holds at most the most teams', () => {
+    for (let i = 1; i < MAX_TEAMS; i++) expect(useStore.getState().addTeam(`T${i}`)).toBe(true);
+    expect(useStore.getState().addTeam('one too many')).toBe(false);
+    expect(allTeams(useStore.getState())).toHaveLength(MAX_TEAMS);
   });
 });

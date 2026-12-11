@@ -12,6 +12,8 @@ export interface SyncedState {
   played: PlayedMatch[];
   team: TeamLink | null;
   sync: SyncState;
+  /** The team's name on this phone (see the app store); kept when the shared team is lost. */
+  teamLabel?: string;
 }
 
 export interface SyncStatus {
@@ -74,18 +76,24 @@ export function createSyncEngine(
   function enqueue(job: () => Promise<void>): Promise<void> {
     queue = queue.then(async () => {
       if (stopped) return;
+      // the open team when the job started: the coach may switch to another team while it runs
+      const teamId = store.getState().team?.id;
       try {
         await job();
       } catch (e) {
-        handleError(e);
+        handleError(e, teamId);
       }
     });
     return queue;
   }
 
-  function handleError(e: unknown) {
+  function handleError(e: unknown, teamId: string | undefined) {
+    // an answer about a team that is no longer open says nothing about the open one
+    if (store.getState().team?.id !== teamId) return;
     if (e instanceof ApiError && e.lostAccess) {
-      store.setState({ team: null, sync: emptySync });
+      // the squad stays on this phone, under the shared team's name
+      const { team, teamLabel } = store.getState();
+      store.setState({ team: null, sync: emptySync, teamLabel: teamLabel || team?.name || '' });
       status.setState({ state: 'off', lostAccess: true });
     } else if (e instanceof ApiError && e.retryable) {
       status.setState({ state: 'offline' });
@@ -114,9 +122,15 @@ export function createSyncEngine(
    * retrying. The next poll then brings back the team's version.
    */
   async function attempt(send: () => Promise<{ version: number }>, onDone: () => void) {
+    const teamId = store.getState().team?.id;
+    // another team opened meanwhile: this one keeps the change as unsaved, and sends it again when opened
+    const stillOpen = () => store.getState().team?.id === teamId;
     try {
-      acceptVersion((await send()).version);
+      const { version } = await send();
+      if (!stillOpen()) return;
+      acceptVersion(version);
     } catch (e) {
+      if (!stillOpen()) return;
       if (!(e instanceof ApiError && (e.status === 400 || e.status === 403))) throw e;
       refetch = true;
       console.warn('sync: the server refused a change', e.code);

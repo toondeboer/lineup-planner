@@ -165,6 +165,44 @@ describe('sync engine', () => {
     expect(b.get().squad[0].name).toBe('Second');
   });
 
+  it('keeps an offline edit with its team while another team is open, and sends it when the team opens again', async () => {
+    const { a, b } = await twoCoaches();
+    a.net.online = false;
+    a.edit((s) => ({ match: { ...s.match, strictSwaps: true } }));
+    await a.settle();
+    // the coach switches to a team that is only on this phone: the shared team's changes go with it
+    const shared = { squad: a.get().squad, match: a.get().match, played: a.get().played, team: a.get().team, sync: a.get().sync };
+    a.store.setState({ squad: [], match: emptyMatch, played: [], team: null, sync: emptySync });
+    a.net.online = true;
+    await a.engine.syncNow();
+    await b.engine.syncNow();
+    expect(b.get().match.strictSwaps).toBe(false);
+    // back to the shared team: the edit is sent
+    a.store.setState(shared);
+    await a.engine.syncNow();
+    expect(a.get().sync).toEqual(emptySync);
+    await b.engine.syncNow();
+    expect(b.get().match.strictSwaps).toBe(true);
+  });
+
+  it("doesn't let a save for one team change the team opened meanwhile", async () => {
+    const { a } = await twoCoaches();
+    // same version number as the first team, so a stray "saved, now version n + 1" would fit it
+    const version = a.get().team!.version;
+    const other = { squad: [], match: emptyMatch, played: [], team: { ...a.get().team!, id: 'other', version }, sync: emptySync };
+    let once = true;
+    a.net.beforeSend = (method) => {
+      if (method !== 'PUT' || !once) return;
+      once = false;
+      // the coach opens another shared team while the save is on its way
+      a.store.setState(other);
+    };
+    a.edit((s) => ({ squad: s.squad.map((p) => (p.id === 'p1' ? { ...p, name: 'First' } : p)) }));
+    await a.settle();
+    expect(a.get().team).toMatchObject({ id: 'other', version });
+    expect(a.get().sync).toEqual(emptySync);
+  });
+
   it('goes back to local-only, keeping the squad, when removed from the team', async () => {
     const { a, b } = await twoCoaches();
     await a.api.removeMember(a.get().team!.token, b.get().team!.memberId);

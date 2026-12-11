@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 import type { DeletedPlayed, MemberView, PlayedVersion } from '../core';
 import { getStrings } from '../i18n';
 import { emptySync } from '../state/persisted';
-import { useStore } from '../state/store';
+import { allTeams, MAX_TEAMS, useStore } from '../state/store';
 import { api, ApiError, inviteUrl } from './api';
 import { toLink } from './helpers';
 
@@ -19,9 +19,35 @@ export async function createTeam(name: string, displayName: string) {
   });
 }
 
-/** Joins a team; its squad and match replace the ones on this device. */
+/** The phone already has `MAX_TEAMS`: joining would need another one. */
+export class TooManyTeamsError extends Error {
+  constructor() {
+    super('too_many_teams');
+  }
+}
+
+/**
+ * Whether joining a team keeps the open team: it does unless that team is still empty (no players of the
+ * coach's own, no played matches, not shared), which the joined team then fills.
+ */
+export function joinKeepsOpenTeam(): boolean {
+  const s = useStore.getState();
+  return s.team !== null || s.squad.some((p) => !p.isDemo) || s.played.length > 0;
+}
+
+/** Joins a team, as a new team on this phone (the open one stays as it is, unless it's still empty). */
 export async function joinTeam(code: string, displayName: string) {
+  const keep = joinKeepsOpenTeam();
+  if (keep && useStore.getState().otherTeams.length + 1 >= MAX_TEAMS) throw new TooManyTeamsError();
   const result = await api.joinTeam(code, displayName);
+  // already in this team on this phone: open it, and undo the extra membership the join just made
+  const known = allTeams(useStore.getState()).find((t) => t.team?.id === result.team.id);
+  if (known) {
+    await api.removeMember(result.token, result.team.you).catch(() => undefined);
+    if (!known.open) useStore.getState().switchTeam(known.key);
+    return;
+  }
+  if (keep) useStore.getState().addTeam('');
   useStore.getState().connectTeam(toLink(result), result.team.players, result.team.match, result.team.played ?? []);
 }
 
@@ -95,6 +121,7 @@ export function currentInviteUrl(code: string) {
 /** A readable message for a failed team action. */
 export function errorMessage(e: unknown): string {
   const t = getStrings().errors;
+  if (e instanceof TooManyTeamsError) return t.tooManyTeams(MAX_TEAMS);
   if (!(e instanceof ApiError)) return t.generic;
   if (e.status === 0) return t.offline;
   if (e.lostAccess) return t.lostAccess;

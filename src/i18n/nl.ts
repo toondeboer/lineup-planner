@@ -36,6 +36,32 @@ export const nl: Strings = {
     editMatch: 'Wedstrijd bewerken',
     stats: 'Stats',
     limit: 'Beperkingen',
+    teams: 'Teams',
+  },
+
+  teams: {
+    defaultName: 'Mijn team',
+    switchLabel: (name) => `Team: ${name}. Wissel van team`,
+    intro: 'Elk team heeft zijn eigen selectie, wedstrijd, teaminstellingen en seizoen.',
+    open: 'Openen',
+    isOpen: 'Nu open',
+    players: (n) => plural(n, 'speler', 'spelers'),
+    shared: 'gedeeld',
+    local: 'alleen op deze telefoon',
+    thisTeam: 'Dit team',
+    name: 'Naam op deze telefoon',
+    save: 'Naam opslaan',
+    remove: 'Dit team verwijderen',
+    removeConfirm: 'Tik nogmaals: de spelers en wedstrijden worden van deze telefoon verwijderd',
+    sharedRemove: 'Een gedeeld team kun je hier niet verwijderen. Verlaat het eerst op het teamscherm; de selectie blijft dan op deze telefoon.',
+    lastTeam: 'Het enige team kun je niet verwijderen.',
+    add: 'Team toevoegen',
+    addHint: 'Een nieuw team begint zonder spelers en met de gewone instellingen.',
+    addEmpty: 'Leeg team toevoegen',
+    addDemo: 'Toevoegen met demospelers',
+    full: (max) => `Deze telefoon heeft het maximale aantal teams (${max}). Verwijder er een om een nieuw team toe te voegen.`,
+    join: 'Lid worden van een gedeeld team',
+    joinHint: 'Plak de uitnodigingslink die een trainer je stuurde. Het wordt een nieuw team.',
   },
 
   roles: {
@@ -362,13 +388,10 @@ export const nl: Strings = {
 
   join: {
     incomplete: 'Deze uitnodigingslink is niet compleet. Vraag de trainer om hem opnieuw te sturen.',
-    alreadyInTeam: (team) =>
-      `Deze telefoon zit al in ${team}. Wil je bij een ander team, verlaat dan eerst ${team} op het teamscherm.`,
     title: (team) => `Lid worden van ${team}`,
     body: (players, coaches) =>
       `${plural(players, 'speler', 'spelers')}, ${plural(coaches, 'trainer', 'trainers')}. Je kunt samen de selectie bewerken en opstellingen maken.`,
-    replaces: (players) =>
-      `De ${plural(players, 'speler', 'spelers')} op deze telefoon ${players === 1 ? 'wordt' : 'worden'} vervangen door de selectie van het team.`,
+    addsTeam: 'Het wordt een nieuw team op deze telefoon. Je andere teams blijven zoals ze zijn.',
     joining: 'Lid worden…',
     join: 'Lid worden',
     checking: 'Uitnodiging controleren…',
@@ -377,6 +400,7 @@ export const nl: Strings = {
 
   errors: {
     generic: 'Er ging iets mis. Probeer het opnieuw.',
+    tooManyTeams: (max) => `Deze telefoon heeft al ${max} teams. Verwijder er eerst een op het scherm Teams.`,
     offline: 'Kon de server niet bereiken. Controleer je verbinding en probeer het opnieuw.',
     lostAccess: 'Je zit niet meer in dit team. De selectie blijft op dit apparaat.',
     inviteNotFound: 'Deze uitnodigingslink werkt niet meer. Vraag een trainer om een nieuwe.',

@@ -27,6 +27,60 @@ export interface SyncState {
 
 export const emptySync: SyncState = { dirtyPlayerIds: [], deletedPlayerIds: [], dirtyMatchKeys: [], dirtyPlayedIds: [], deletedPlayedIds: [] };
 
+/** Most teams on one phone. */
+export const MAX_TEAMS = 10;
+
+/** Longest name of a team on this phone. */
+export const MAX_TEAM_LABEL = 60;
+
+/**
+ * A team on this phone that is not open: everything that belongs to it. The open team lives at the top of
+ * the store (`squad`, `match`, `played`, `team`, `sync`), so every screen and the sync engine only ever
+ * see one team; switching swaps a slot in and the open team out.
+ */
+export interface TeamSlot {
+  /** Identifies the team on this phone (also for a team that isn't shared). */
+  key: string;
+  /** The coach's name for the team on this phone; empty: the shared team's name, or a default. */
+  label: string;
+  squad: Player[];
+  match: MatchState;
+  played: PlayedMatch[];
+  team: TeamLink | null;
+  sync: SyncState;
+}
+
+const label = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, MAX_TEAM_LABEL) : '');
+
+function teamSlot(v: unknown): TeamSlot | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const t = v as Record<string, unknown>;
+  if (typeof t.key !== 'string' || t.key === '') return null;
+  return {
+    key: t.key,
+    label: label(t.label),
+    squad: cleanPlayers(t.squad),
+    match: cleanMatch(t.match),
+    played: cleanPlayed(t.played),
+    team: teamLink(t.team),
+    sync: syncState(t.sync),
+  };
+}
+
+/** The other teams of a save, each key once and not the open team's, at most `MAX_TEAMS - 1`. */
+function otherTeams(v: unknown, openKey: string): TeamSlot[] {
+  if (!Array.isArray(v)) return [];
+  const seen = new Set([openKey]);
+  const out: TeamSlot[] = [];
+  for (const item of v) {
+    const slot = teamSlot(item);
+    if (!slot || seen.has(slot.key)) continue;
+    seen.add(slot.key);
+    out.push(slot);
+  }
+  return out.slice(0, MAX_TEAMS - 1);
+}
+
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
 function teamLink(v: unknown): TeamLink | null {
@@ -90,7 +144,16 @@ export function migratePersisted(saved: unknown, version: number): Save {
  * reset instead of crashing the app or being sent to the shared team.
  */
 export function mergePersisted<
-  T extends { squad: Player[]; match: MatchState; played: PlayedMatch[]; team: TeamLink | null; sync: SyncState },
+  T extends {
+    squad: Player[];
+    match: MatchState;
+    played: PlayedMatch[];
+    team: TeamLink | null;
+    sync: SyncState;
+    teamKey: string;
+    teamLabel: string;
+    otherTeams: TeamSlot[];
+  },
 >(
   saved: unknown,
   current: T,
@@ -104,5 +167,9 @@ export function mergePersisted<
     played: 'played' in persisted ? cleanPlayed(persisted.played) : current.played,
     team: teamLink(persisted.team),
     sync: syncState(persisted.sync),
+    // saves from before multiple teams have one team: the open one
+    teamKey: typeof persisted.teamKey === 'string' && persisted.teamKey !== '' ? persisted.teamKey : current.teamKey,
+    teamLabel: label(persisted.teamLabel),
+    otherTeams: otherTeams(persisted.otherTeams, typeof persisted.teamKey === 'string' ? persisted.teamKey : current.teamKey),
   };
 }

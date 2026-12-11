@@ -466,7 +466,7 @@ export const nl: Strings = {
       involvementPerFull: ['G+A/HW', 'Goals en assists per hele wedstrijd op het veld'],
     },
     explain:
-      'Tegoed: een eerlijk deel van de veldminuten dat een speler erbij was, min de gespeelde minuten. Als plannen even goed zijn, krijgt wie het meeste tegoed heeft de extra minuten, en begint wie het minst vaak op de bank begon op de bank.',
+      'Tegoed: in elke wedstrijd worden de plekken in het veld eerlijk verdeeld over iedereen die er was. Met 10 plekken, 13 veldspelers en 90 minuten is dat 69 minuten per speler (minder voor wie eerder weg moest). Tegoed telt dat eerlijke deel min de gespeelde minuten op over het seizoen: meer dan 0 betekent minder minuten dan eerlijk. Keepers en spelers met een beperking tellen niet mee. Als plannen even goed zijn, krijgt wie het meeste tegoed heeft de extra minuten, en begint wie het minst vaak op de bank begon op de bank.',
     record: 'Uitslagen',
     recordLine: (played, won, drawn, lost) =>
       `${plural(played, 'wedstrijd', 'wedstrijden')}: ${won} gewonnen · ${drawn} gelijk · ${lost} verloren`,

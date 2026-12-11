@@ -451,7 +451,7 @@ export const en = {
       involvementPerFull: ['G+A/FM', 'Goals and assists per full match on the pitch'],
     } as Record<string, [string, string]>,
     explain:
-      "Owed: a fair share of the outfield minutes a player was there for, minus the minutes they played. When plans are equally good, whoever is owed most gets the extra minutes, and whoever started on the bench least often starts there.",
+      "Owed: in each match the outfield places are shared equally by everyone who was there. With 10 places, 13 outfield players and 90 minutes that is 69 minutes each (less for someone who left early). Owed adds up that fair share minus the minutes played, over the season: more than 0 means fewer minutes than fair. Keepers and players with a limit don't count. When plans are equally good, whoever is owed most gets the extra minutes, and whoever started on the bench least often starts there.",
     record: 'Results',
     recordLine: (played: number, won: number, drawn: number, lost: number) =>
       `${plural(played, 'match', 'matches')}: ${won} won · ${drawn} drawn · ${lost} lost`,

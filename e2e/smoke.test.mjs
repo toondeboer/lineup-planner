@@ -373,21 +373,26 @@ test('the lineup can be changed by tapping two players or dragging one onto anot
   await page.close();
 });
 
-test('8 v 8 in quarters: the format card, formations for the size, and breaks named after the quarters', async () => {
+test('8 v 8 in quarters: set in Settings, formations for the size, and breaks named after the quarters', async () => {
   // a keeper and 9 outfield players
   const ten = { ...saved, state: { ...saved.state, match: { ...saved.state.match, availableIds: squad.slice(0, 10).map((p) => p.id) } } };
   const { page, errors } = await open('/match', ten);
   await page.getByText('Need at least 11 players (have 10).').waitFor();
+  // the format lives in Settings; the Match tab shows it in one line
+  await page.getByText('11 v 11 · 4-3-3 · 2 × 45 min · Teammates may shift').waitFor();
+  await page.getByRole('button', { name: 'Change' }).click();
   await page.getByRole('button', { name: '8 v 8' }).click();
   // only 8 v 8 formations, the first one chosen
   await page.getByRole('button', { name: '3-3-1' }).waitFor();
   assert.equal(await page.getByRole('button', { name: '4-3-3' }).count(), 0);
-  await page.getByText('2 rotation groups: 2 × 4 (¾), 1 full match.').waitFor();
   await page.getByRole('button', { name: '4 quarters' }).click();
   await page.getByText('4 × 25 min · 100 min').waitFor();
   await page.getByRole('button', { name: 'Shorter' }).click();
   await page.getByRole('button', { name: 'Shorter' }).click();
   await page.getByText('4 × 15 min · 60 min').waitFor();
+  await page.goBack();
+  await page.getByText('8 v 8 · 3-3-1 · 4 × 15 min · Teammates may shift').waitFor();
+  await page.getByText('2 rotation groups: 2 × 4 (¾), 1 full match.').waitFor();
 
   await page.getByRole('tab', { name: 'Plan' }).click();
   await page.waitForSelector('[aria-label^="Slot GK"]');
@@ -401,8 +406,9 @@ test('8 v 8 in quarters: the format card, formations for the size, and breaks na
 
 test('10 players at 5 v 5: more than twice the places, so several rest at once', async () => {
   const ten = { ...saved, state: { ...saved.state, match: { ...saved.state.match, availableIds: squad.slice(0, 10).map((p) => p.id) } } };
-  const { page, errors } = await open('/match', ten);
+  const { page, errors } = await open('/settings', ten);
   await page.getByRole('button', { name: '5 v 5' }).click();
+  await page.goto(page.url().replace(/\/settings$/, '/match'));
   // a keeper and 9 outfield players on 4 places, 2 × 45: everyone plays 4/9, a swap every 10 minutes
   await page.getByText('1 rotation group: 1 × 9 (4/9).').waitFor();
   await page.getByRole('tab', { name: 'Plan' }).click();

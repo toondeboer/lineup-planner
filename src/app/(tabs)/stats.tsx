@@ -1,19 +1,14 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { localDate, seasonRecord, type DeletedPlayed } from '../../core';
+import { seasonRecord, type DeletedPlayed } from '../../core';
 import { useStrings } from '../../i18n';
-import { useCanManage, useSeasonTotals } from '../../state/season';
+import { useSeasonTotals } from '../../state/season';
 import { useStore } from '../../state/store';
 import { errorMessage, loadDeleted } from '../../sync/teams';
 import { Button, Card, Chip, ConfirmButton, Grow, Heading, Muted, Notice, Row, Screen, Text, Title } from '../../ui/components';
 import { matchSummary, whenLabel } from '../../ui/MatchForm';
 import { StatsLegend, StatsTable } from '../../ui/StatsTable';
-
-/** "7 Dec 2026" in the app's language. */
-function dateLabel(date: string, locale: string): string {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
-}
+import { dateLabel } from '../../ui/TeamSettings';
 
 /** The season: a sortable table per player, the team's results, the saved matches and a new season. */
 export default function StatsScreen() {
@@ -22,9 +17,7 @@ export default function StatsScreen() {
   const squad = useStore((st) => st.squad);
   const played = useStore((st) => st.played);
   const seasonStart = useStore((st) => st.match.seasonStart ?? '');
-  const setSeasonStart = useStore((st) => st.setSeasonStart);
   const totals = useSeasonTotals();
-  const canManage = useCanManage();
   const inTeam = useStore((st) => st.team !== null);
 
   const rows = squad.filter((p) => totals[p.id]).map((p) => ({ id: p.id, name: p.name, totals: totals[p.id] }));
@@ -34,7 +27,7 @@ export default function StatsScreen() {
   return (
     <Screen>
       <Title>{s.screens.stats}</Title>
-      <Muted>{seasonStart ? t.since(dateLabel(seasonStart, s.locale)) : t.all}</Muted>
+      <Muted>{`${seasonStart ? t.since(dateLabel(seasonStart, s.locale)) : t.all} ${t.seasonInSettings}`}</Muted>
 
       {record.played > 0 && (
         <Card>
@@ -83,21 +76,6 @@ export default function StatsScreen() {
 
       {inTeam && <RecentlyDeleted />}
 
-      {!canManage ? (
-        played.length > 0 && <Muted>{t.seasonAdminOnly}</Muted>
-      ) : (
-        <>
-          {played.length > 0 && (
-            <ConfirmButton
-              label={t.newSeason}
-              confirmLabel={t.newSeasonConfirm}
-              kind="secondary"
-              onConfirm={() => setSeasonStart(localDate())}
-            />
-          )}
-          {seasonStart !== '' && <Button label={t.countAll} kind="secondary" onPress={() => setSeasonStart('')} />}
-        </>
-      )}
     </Screen>
   );
 }

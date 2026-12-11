@@ -106,6 +106,7 @@ export const en = {
     halves: '2 halves',
     quarters: '4 quarters',
     length: (periods: number, minutes: number) => `${periods} × ${minutes} min · ${periods * minutes} min`,
+    lengthShort: (periods: number, minutes: number) => `${periods} × ${minutes} min`,
     shorter: 'Shorter',
     longer: 'Longer',
     formation: 'Formation',
@@ -119,6 +120,8 @@ export const en = {
     likeForLike: 'Like-for-like only',
     playerCount: (n: number) => plural(n, 'player', 'players'),
     rotation: ENGLISH_ROTATION_TEXT,
+    setup: 'Team settings',
+    change: 'Change',
     limits: 'Late, early or limited',
     limitsHint: 'Tap a player who arrives late, leaves early, may only play so long, or must start. Only for this match.',
     limitFrom: (minute: number) => `from ${minute}'`,
@@ -360,6 +363,11 @@ export const en = {
     language: 'Language',
     phoneSetting: (name: string) => `Phone setting (${name})`,
     languageHint: 'The app and the lineup message you share use this language.',
+    team: 'Team',
+    teamHint: 'How your team plays. It rarely changes, so it lives here instead of on the Match tab.',
+    teamShared: (name: string) => `How ${name} plays. Shared: it applies to everyone in the team.`,
+    season: 'Season',
+    phone: 'This phone',
   },
 
   played: {
@@ -476,6 +484,7 @@ export const en = {
     newSeason: 'Start a new season today',
     newSeasonConfirm: 'Tap again: earlier matches stop counting',
     countAll: 'Count every saved match again',
+    seasonInSettings: 'Start a new season in Settings.',
   },
 
   backup: {

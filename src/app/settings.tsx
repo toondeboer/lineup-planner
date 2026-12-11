@@ -6,13 +6,20 @@ import { useSettings } from '../state/settings';
 import { useStore } from '../state/store';
 import { pickBackupFile, saveBackupFile } from '../share/backupFile';
 import { Button, Card, Chip, Heading, Muted, Notice, Row, Screen } from '../ui/components';
+import { TeamSettings } from '../ui/TeamSettings';
 
 export default function SettingsScreen() {
   const s = useStrings();
   const language = useSettings((st) => st.language);
   const setLanguage = useSettings((st) => st.setLanguage);
+  const teamName = useStore((st) => st.team?.name);
   return (
     <Screen>
+      <Heading>{s.settings.team}</Heading>
+      <Muted>{teamName ? s.settings.teamShared(teamName) : s.settings.teamHint}</Muted>
+      <TeamSettings />
+
+      <Heading>{s.settings.phone}</Heading>
       <Card>
         <Heading>{s.settings.language}</Heading>
         <Row>

@@ -101,6 +101,7 @@ export const nl: Strings = {
     halves: '2 helften',
     quarters: '4 kwarten',
     length: (periods, minutes) => `${periods} × ${minutes} min · ${periods * minutes} min`,
+    lengthShort: (periods, minutes) => `${periods} × ${minutes} min`,
     shorter: 'Korter',
     longer: 'Langer',
     formation: 'Formatie',
@@ -121,6 +122,8 @@ export const nl: Strings = {
       fullMatch: (count) => `${count} hele wedstrijd`,
       groups: (count, parts) => `${count} wisselgroep${count === 1 ? '' : 'en'}: ${parts}.`,
     },
+    setup: 'Teaminstellingen',
+    change: 'Wijzigen',
     limits: 'Later, eerder weg of beperkt',
     limitsHint: 'Tik op een speler die later komt, eerder weg moet, maar kort mag spelen of moet beginnen. Alleen voor deze wedstrijd.',
     limitFrom: (minute) => `vanaf ${minute}'`,
@@ -375,6 +378,11 @@ export const nl: Strings = {
     language: 'Taal',
     phoneSetting: (name) => `Telefooninstelling (${name})`,
     languageHint: 'De app en het opstellingsbericht dat je deelt gebruiken deze taal.',
+    team: 'Team',
+    teamHint: 'Hoe je team speelt. Dat verandert zelden, dus het staat hier in plaats van op het tabblad Wedstrijd.',
+    teamShared: (name) => `Hoe ${name} speelt. Gedeeld: het geldt voor iedereen in het team.`,
+    season: 'Seizoen',
+    phone: 'Deze telefoon',
   },
 
   played: {
@@ -491,6 +499,7 @@ export const nl: Strings = {
     newSeason: 'Vandaag een nieuw seizoen beginnen',
     newSeasonConfirm: 'Tik nogmaals: eerdere wedstrijden tellen niet meer mee',
     countAll: 'Alle opgeslagen wedstrijden weer meetellen',
+    seasonInSettings: 'Een nieuw seizoen begin je bij Instellingen.',
   },
 
   backup: {

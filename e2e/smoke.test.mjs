@@ -63,6 +63,9 @@ test('plan shows 11 starters, the bench and substitutions per moment', async () 
   assert.ok(await page.getByText('Half-time · 45\'').count());
   assert.equal(await page.getByText(/ comes on · /).count(), await page.getByText(/ goes off/).count());
   assert.ok((await page.getByText(/ comes on · /).count()) >= 4);
+  // 14 outfield players on 10 places don't split evenly: the plan says who plays longer and why
+  await page.getByText('Why these minutes?').waitFor();
+  await page.getByText(/^14 outfield players on 10 places: /).waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });

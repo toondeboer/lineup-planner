@@ -87,6 +87,11 @@ export interface LineupResult {
   alternatives: number;
   /** Players who play the whole match in at least one of the equally good plans found. */
   fullTimeOptions: string[];
+  /**
+   * Players who play one of the shortest shares in an equally good plan. The others play longer in every
+   * equally good plan: the lineup needs them there. Empty when everyone plays about as long.
+   */
+  shortOptions: string[];
   /** The limits couldn't be planned (too few substitutes), so the plan ignores them. */
   limitsIgnored: boolean;
 }
@@ -646,6 +651,28 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
 
   if (candidates.length === 0 || best >= PIN_VIOLATION) throw new Error('Could not plan around the pinned starters');
 
+  // --- who could play a shortest share in an equally good plan ---------------------------------------
+  // Per template: keep a player off the longer tracks and solve again; an equally low cost means the plan
+  // doesn't need them on a longer share. Only the templates found count, so this is close, not exact.
+  const shortRows = new Set<number>();
+  for (const candidate of candidates) {
+    const { units } = candidate.partition;
+    units.forEach((unit, i) => writeFixed(i, unit, candidate.patterns[i]));
+    let shortest = Infinity;
+    for (const unit of units) for (let m = 0; m < unit.members; m++) if (unit.fixed[m] < 0) shortest = Math.min(shortest, unit.played[m]);
+    const longer: number[] = [];
+    for (const unit of units) for (let m = 0; m < unit.members; m++) if (unit.played[m] > shortest + SAME_SHARE) longer.push(unit.start + m);
+    if (longer.length === 0) continue;
+    const base = C.slice();
+    const lowest = H.solve(base);
+    for (let r = 0; r < n; r++) {
+      if (shortRows.has(r) || isLimited[r]) continue;
+      const kept = base.slice();
+      for (const j of longer) kept[r * n + j] += BLOCKED;
+      if (H.solve(kept) <= lowest + 0.5) shortRows.add(r);
+    }
+  }
+
   // --- the season's choice among equally good assignments ------------------------------------------
   const season = input.season ? seasonRows(input.season, players) : undefined;
   /**
@@ -729,8 +756,19 @@ export function* lineupSearch(input: LineupInput): Generator<void, LineupResult,
   const fullTimeOptions = [
     ...new Set(finalists.flatMap((p) => p.groups.filter((g) => g.solution.order.length === 1).map((g) => g.solution.order[0].id))),
   ];
-  return { groups: pick.groups, cost: pick.cost, optimal: !timedOut, alternatives: finalists.length, fullTimeOptions, limitsIgnored };
+  return {
+    groups: pick.groups,
+    cost: pick.cost,
+    optimal: !timedOut,
+    alternatives: finalists.length,
+    fullTimeOptions,
+    shortOptions: [...shortRows].map((r) => players[r].id),
+    limitsIgnored,
+  };
 }
+
+/** Minutes this close count as the same share (substitution minutes are rounded down: 67 and 68). */
+const SAME_SHARE = 2;
 
 /** Cost of a pair the next season rule may not use: more than any season cost can add up to. */
 const BLOCKED = 1e12;

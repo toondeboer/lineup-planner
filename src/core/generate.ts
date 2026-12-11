@@ -141,6 +141,7 @@ export function* planSearch(input: PlanInput): Generator<void, Plan, void> {
   plan.optimal = result.optimal;
   plan.alternatives = result.alternatives;
   plan.fullTimeOptions = result.fullTimeOptions;
+  plan.shortOptions = result.shortOptions;
   if (result.limitsIgnored) plan.limitsIgnored = true;
   else if (Object.keys(outfieldLimits).length > 0) plan.limits = outfieldLimits;
   return plan;

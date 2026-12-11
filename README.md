@@ -1,8 +1,28 @@
 # Bench Logistics
 
-Football lineup and substitution planner for amateur teams with unlimited substitutions.
-Goal: everyone plays roughly equal time, while respecting preferred positions, with
-occasional guests (saved once, picked per match). Targets web, iOS and Android from one Expo (TypeScript) codebase.
+Football lineup and substitution planner for amateur and youth teams with unlimited substitutions.
+Goal: everyone plays roughly equal time, over the match and over the season, while respecting preferred
+positions. Teams from 5 v 5 to 11 v 11, guests, players who arrive late or leave early, several teams per phone,
+and teams shared between coaches. One Expo (TypeScript) codebase for web, iOS and Android; live on the web
+(lineup.toondeboer.com) and on TestFlight for iOS. What's next: [ROADMAP.md](ROADMAP.md).
+
+## Status
+
+| Area | State |
+|---|---|
+| Planner: formations 5 v 5 to 11 v 11, rotation and rolling groups, exact search | done |
+| Squad, match setup, guests, per-player limits, kick-off choice | done |
+| Plan screen: pitch, tap and drag changes with their effect, substitutions, "Why these minutes?" | done |
+| After the match, season minutes owed, Stats tab, goals and assists | done |
+| Several teams per phone; Settings → Team | done |
+| Shared teams (invite link, sync, admins, history; AWS backend) | live since 2026-11-25 |
+| Sharing the lineup (image + WhatsApp text) | done; image to WhatsApp still to check on an iPhone, Android untested |
+| English and Dutch | done |
+| Design system: tokens, dark mode, Inter, app icon ([docs](docs/design-system.md)) | done (checked on iPhone; Android open) |
+| Tests: 610 unit and server, 18 browser smoke tests, two-coach sharing test, all in CI | done |
+| iOS app on TestFlight ([release docs](docs/release.md)) | internal testing (build 8); external testers parked |
+| App Store release, monetization | open: see [ROADMAP.md](ROADMAP.md#first-app-store-version) |
+| Android app | not started |
 
 ## How the rotation works
 
@@ -125,7 +145,7 @@ our goals who scored (a player, an own goal by the opponent, or don't know) and 
 time. Then the playing time: "As planned", or a few prompts for what went differently (a substitution at another minute or not at all,
 someone who left injured or was sent off and who came on, someone who didn't play). The changes are applied per
 minute (`playedMinutes` in `src/core/season.ts`), and every player can be corrected by 5 minutes at a time.
-Saving clears what was only for that match (forced starters, the whole-match choice, temporary ratings).
+Saving clears what was only for that match (forced starters, the whole-match choice, temporary ratings, limits).
 
 **Minutes owed** are about outfield time: the match's goalkeepers (`keeper` in the record) are left out. A
 player's fair share is their available minutes (pitch + bench, not after leaving injured) × the outfield minutes
@@ -159,6 +179,20 @@ the plan worse.
 
 In a shared team, played matches sync like players (`PUT`/`DELETE /played/<id>`, one `PLAYED#<id>` item each)
 and the season start with the match.
+
+## Several teams on one phone
+
+The open team's name is at the top of every tab; tapping it opens **Teams** (`src/app/teams.tsx`): open another
+team, add one (empty or with the demo players), rename the open one (the name on this phone only), remove it,
+or join a shared team with an invite link. Each team has its own squad, match, team settings and season; the
+language and backups are per phone. At most `MAX_TEAMS` (10).
+
+The open team lives at the top of the store (`squad`, `match`, `played`, `team`, `sync`), so every screen, the
+planner and the sync engine see one team. The others are `otherTeams` (`TeamSlot`, `src/state/persisted.ts`), and
+switching swaps one in and the open one out, unsaved shared changes included. Only the open team syncs: a
+change made offline stays with its team and is sent when that team is open again. The engine ignores answers
+for a team that is no longer open (no version or access change for the wrong team). Joining with a link adds a
+new team unless the open one is still empty; leaving a shared team keeps its squad under the team's name.
 
 ## Sharing
 
@@ -212,38 +246,6 @@ Or from a terminal: `npx vercel` (preview) / `npx vercel --prod`.
 
 Squad data is stored in the browser's local storage, so each browser starts with an empty squad, unless
 the coach joins a shared team (below).
-
-## Status
-
-| Milestone | State |
-|---|---|
-| M0 Scaffold, CI | done |
-| M1 Formations, group sizing, windows | done |
-| M2 Slot assignment and full plan generation | done |
-| M3 Manual overrides and recalculation | done |
-| M4 Squad and match setup screens | done |
-| M5 Plan screen | done |
-| M6 WhatsApp sharing | done (iPhone: text via the share sheet works; image share and Android untested) |
-| M7 Web smoke test (e2e) | done |
-| M8 Shared teams (invite link, sync, AWS backend) | live since 2026-11-25; tested on iPhone with the web app |
-| Design system: tokens, dark mode, Inter, app icon ([docs](docs/design-system.md)) | done (checked on iPhone; Android open) |
-| Lint config | done (ESLint in CI; Prettier open) |
-| iOS app on TestFlight ([release docs](docs/release.md)) | internal testing done; external testers parked |
-| Android app | not started |
-
-## Several teams on one phone
-
-The open team's name is at the top of every tab; tapping it opens **Teams** (`src/app/teams.tsx`): open another
-team, add one (empty or with the demo players), rename the open one (the name on this phone only), remove it,
-or join a shared team with an invite link. Each team has its own squad, match, team settings and season; the
-language and backups are per phone. At most `MAX_TEAMS` (10).
-
-The open team lives at the top of the store (`squad`, `match`, `played`, `team`, `sync`), so every screen, the
-planner and the sync engine see one team. The others are `otherTeams` (`TeamSlot`, `src/state/persisted.ts`), and
-switching swaps one in and the open one out, unsaved shared changes included. Only the open team syncs: a
-change made offline stays with its team and is sent when that team is open again. The engine ignores answers
-for a team that is no longer open (no version or access change for the wrong team). Joining with a link adds a
-new team unless the open one is still empty; leaving a shared team keeps its squad under the team's name.
 
 ## Shared teams
 

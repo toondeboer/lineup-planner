@@ -1,7 +1,7 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { chooseGoalkeepers, cleanLimit, LIMIT_STEP, matchFormat, matchLength, MIN_LIMITED_MINUTES, type PlayerLimit } from '../../core';
 import { useStrings } from '../../i18n';
-import { availablePlayers, useStore } from '../../state/store';
+import { availablePlayers, kickoffOf, useStore, type Kickoff } from '../../state/store';
 import { Button, Card, Chip, Heading, Muted, Row, Screen, Text } from '../../ui/components';
 
 /** A player's limits for this match: arrives late, leaves early, plays at most so long, starts. */
@@ -12,7 +12,7 @@ export default function LimitScreen() {
   const squad = useStore((st) => st.squad);
   const match = useStore((st) => st.match);
   const setLimit = useStore((st) => st.setLimit);
-  const setStarts = useStore((st) => st.setStarts);
+  const setKickoff = useStore((st) => st.setKickoff);
 
   const players = availablePlayers(squad, match);
   const player = players.find((p) => p.id === id);
@@ -28,7 +28,11 @@ export default function LimitScreen() {
   const M = matchLength(match);
   const { periods, periodMinutes } = matchFormat(match);
   const limit: PlayerLimit = cleanLimit(match.limits?.[player.id], M) ?? {};
-  const starts = (match.startIds ?? []).includes(player.id);
+  const kickoff = kickoffOf(match, player.id);
+  // one who arrives late isn't there at kick-off, one who leaves early plays the start: no choice then
+  const kickoffChoices: Kickoff[] = ['auto', 'pitch', 'bench'];
+  const kickoffFixed = limit.arrive !== undefined || limit.leave !== undefined;
+  const kickoffLabel = { auto: t.kickoffAuto, pitch: t.kickoffPitch, bench: t.kickoffBench };
   const change = (next: PlayerLimit) => setLimit(player.id, next);
   // the breaks between halves or quarters, as quick choices
   const breaks = Array.from({ length: periods - 1 }, (_, i) => (i + 1) * periodMinutes).filter(
@@ -96,25 +100,26 @@ export default function LimitScreen() {
       </Card>
 
       <Card>
-        <Heading>{t.starts}</Heading>
-        <Muted>{limit.arrive !== undefined ? t.lateCantStart : t.startsHint}</Muted>
-        {limit.arrive === undefined && (
+        <Heading>{t.kickoff}</Heading>
+        <Muted>{limit.arrive !== undefined ? t.lateCantStart : limit.leave !== undefined ? t.earlyStarts : t.kickoffHint}</Muted>
+        {!kickoffFixed && (
           <Row>
-            <Chip label={t.no} selected={!starts} onPress={() => setStarts(player.id, false)} />
-            <Chip label={t.yes} selected={starts} onPress={() => setStarts(player.id, true)} />
+            {kickoffChoices.map((where) => (
+              <Chip key={where} label={kickoffLabel[where]} selected={kickoff === where} onPress={() => setKickoff(player.id, where)} />
+            ))}
           </Row>
         )}
       </Card>
 
       <Row>
         <Button label={t.done} onPress={() => router.back()} />
-        {(Object.keys(limit).length > 0 || starts) && (
+        {(Object.keys(limit).length > 0 || kickoff !== 'auto') && (
           <Button
             label={t.clear}
             kind="secondary"
             onPress={() => {
               setLimit(player.id, undefined);
-              setStarts(player.id, false);
+              setKickoff(player.id, 'auto');
             }}
           />
         )}

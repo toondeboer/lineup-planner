@@ -12,7 +12,7 @@ import {
   type Rating,
   type Role,
 } from '../../core';
-import { availablePlayers, newId, useStore } from '../../state/store';
+import { availablePlayers, kickoffOf, newId, useStore } from '../../state/store';
 import { Button, Card, Chip, Grow, Heading, Muted, Row, Screen, Text, Title } from '../../ui/components';
 import { formationName, useStrings } from '../../i18n';
 
@@ -47,7 +47,7 @@ export default function MatchScreen() {
       ...(limit?.arrive !== undefined ? [t.limitFrom(limit.arrive)] : []),
       ...(limit?.leave !== undefined ? [t.limitUntil(limit.leave)] : []),
       ...(limit?.max !== undefined ? [t.limitMax(limit.max)] : []),
-      ...((match.startIds ?? []).includes(id) ? [t.limitStarts] : []),
+      ...(kickoffOf(match, id) === 'pitch' ? [t.limitStarts] : kickoffOf(match, id) === 'bench' && limit?.arrive === undefined ? [t.limitBench] : []),
     ];
     return { label: [name, ...parts].join(' · '), limited: parts.length > 0 };
   };

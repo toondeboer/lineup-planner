@@ -103,8 +103,9 @@ the best plan around that choice.
 ## Late, early and limited players
 
 On the Match tab the coach can give a player a limit for this match (`match.limits`, `src/core/limits.ts`):
-arrives at 30', leaves at 60', or plays at most N minutes (fitness, back from injury), and can mark a player
-who must start (`match.startIds`). A limited player plays **one stretch**: a late arriver comes on once and
+arrives at 30', leaves at 60', or plays at most N minutes (fitness, back from injury). It also sets where a
+player is at kick-off: the planner decides, on the pitch in any position (`match.startIds`), or on the bench
+(`match.benchIds`, the same as moving them there on the Plan tab). A limited player plays **one stretch**: a late arriver comes on once and
 stays on, one who leaves early starts and goes off once, and with only a maximum the planner picks whichever
 gives the better lineup. They play their fair share, or less when the limit says so, never more.
 

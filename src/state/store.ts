@@ -26,6 +26,16 @@ import { emptySync, mergePersisted, migratePersisted, PERSIST_VERSION, type Sync
 
 export type { MatchState, SyncState, TeamLink };
 
+/** Where a player is at kick-off: the coach's choice, or the planner's ('auto'). */
+export type Kickoff = 'auto' | 'pitch' | 'bench';
+
+/** The coach's kick-off choice for a player: pinned or marked to start, moved to the bench, or neither. */
+export function kickoffOf(match: MatchState, playerId: string): Kickoff {
+  if ((match.benchIds ?? []).includes(playerId)) return 'bench';
+  if ((match.startIds ?? []).includes(playerId) || Object.values(match.pinned).includes(playerId)) return 'pitch';
+  return 'auto';
+}
+
 interface Store {
   squad: Player[];
   match: MatchState;
@@ -64,8 +74,11 @@ interface Store {
    * arriver can't start, one who leaves early can't start on the bench, and neither plays the whole match.
    */
   setLimit: (playerId: string, limit: PlayerLimit | undefined) => void;
-  /** Whether the player must not be on the bench at kick-off. */
-  setStarts: (playerId: string, starts: boolean) => void;
+  /**
+   * Where the player is at kick-off: on the pitch (any position), on the bench, or wherever the planner
+   * thinks best ('auto', which also drops a pin to a position).
+   */
+  setKickoff: (playerId: string, where: Kickoff) => void;
   /**
    * Puts the players from a backup into the squad (see `restoreSquad`): nobody is removed, and new
    * players are available for the match. Returns how many were added and updated.
@@ -228,14 +241,18 @@ export const useStore = create<Store>()(
             },
           };
         }),
-      setStarts: (playerId, starts) =>
+      setKickoff: (playerId, where) =>
         set((s) => {
-          const startIds = (s.match.startIds ?? []).filter((id) => id !== playerId);
+          const others = (ids: string[] | undefined) => (ids ?? []).filter((id) => id !== playerId);
+          // a pinned player starts in their position: keep that for "on the pitch", drop it otherwise
+          const pinned = where === 'pitch' ? s.match.pinned : Object.fromEntries(Object.entries(s.match.pinned).filter(([, id]) => id !== playerId));
           return {
             match: {
               ...s.match,
-              startIds: starts ? [...startIds, playerId] : startIds,
-              benchIds: starts ? (s.match.benchIds ?? []).filter((id) => id !== playerId) : (s.match.benchIds ?? []),
+              pinned,
+              startIds: where === 'pitch' ? [...others(s.match.startIds), playerId] : others(s.match.startIds),
+              benchIds: where === 'bench' ? [...others(s.match.benchIds), playerId] : others(s.match.benchIds),
+              fullTimeIds: where === 'bench' ? others(s.match.fullTimeIds) : (s.match.fullTimeIds ?? []),
               seed: 0,
             },
           };

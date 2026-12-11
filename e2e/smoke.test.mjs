@@ -423,7 +423,7 @@ test('a player who arrives at half-time: set on the Match tab, on the bench at k
   await page.getByRole('button', { name: 'Half-time' }).first().click();
   await page.getByText("Arrives at 45'").waitFor();
   // a late arriver can't start
-  await page.getByText('A player who arrives late can’t start.').waitFor();
+  await page.getByText('A player who arrives late is on the bench until they come on.').waitFor();
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: "Sven · from 45'" }).waitFor();
 

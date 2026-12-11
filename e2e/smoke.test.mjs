@@ -63,6 +63,9 @@ test('plan shows 11 starters, the bench and substitutions per moment', async () 
   assert.ok(await page.getByText('Half-time · 45\'').count());
   assert.equal(await page.getByText(/ comes on · /).count(), await page.getByText(/ goes off/).count());
   assert.ok((await page.getByText(/ comes on · /).count()) >= 4);
+  // 14 outfield players on 10 places don't split evenly: the plan says who plays longer and why
+  await page.getByText('Why these minutes?').waitFor();
+  await page.getByText(/^14 outfield players on 10 places: /).waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -438,6 +441,22 @@ test('a player who arrives at half-time: set on the Match tab, on the bench at k
   const bench = await page.locator('[aria-label^="Bench at kick-off: "]').getAttribute('aria-label');
   assert.ok(bench.includes('Sven'), bench);
   await page.getByText(/Sven comes on/).first().waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('whole match: after choosing someone, only the equally good choices and yours show until "Show everyone"', async () => {
+  // a keeper and 13 outfield players: three groups of 4 and one whole-match player, chosen by the coach
+  const fourteen = { ...saved, state: { ...saved.state, match: { ...saved.state.match, availableIds: squad.slice(0, 14).map((p) => p.id), fullTimeIds: ['p0'] } } };
+  const { page, errors } = await open('/plan', fourteen);
+  await page.getByText('Your choice. The plan is the best one with this choice.').waitFor();
+  const card = page.getByText('Whole match', { exact: true }).locator('..');
+  await card.getByText('As good as the best plan:').waitFor();
+  const few = await card.getByRole('button').count();
+  assert.ok(few < 8, `only a few choices before "Show everyone", got ${few}`);
+  await card.getByRole('button', { name: 'Show everyone' }).click();
+  // 13 players, Back to automatic, and no Show everyone any more
+  assert.equal(await card.getByRole('button').count(), 14);
   assert.deepEqual(errors, []);
   await page.close();
 });

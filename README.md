@@ -141,6 +141,12 @@ each match's length, added up, so it means per 90 minutes in 2 × 45 and per 60 
 header, so no label is cut off. **Start a new season** (Settings → Team → Season, admins only in a shared team)
 moves the start to today; earlier matches are kept but stop counting.
 
+**Why these minutes?** (Plan tab, `src/core/explain.ts`) appears when players don't all play about as long. It
+gives the shares (14 outfield players on 10 places: 8 play 67–68', 6 play 60') and, per longer player, why:
+the coach chose the whole match; *needed in their position* (the solver keeps them off the longer tracks and
+solves again, and every equally good template gets worse: `shortOptions`); owed minutes this season; or
+equally good either way. Players with a limit are listed with their limit.
+
 **Settings → Team** (`src/ui/TeamSettings.tsx`) holds what rarely changes: match format, formation,
 substitutions and the season. They are match fields, so a shared team shares them. The Match tab shows them in
 one line with a button to change them, and keeps what changes every week.

@@ -156,7 +156,16 @@ export const hasOverrides = (match: MatchState) => Object.keys(match.pinned).len
  */
 const baselines = new Map<string, MatchState>();
 function baselineMatch(match: MatchState): MatchState {
-  const base = { ...match, pinned: {}, benchIds: [] };
+  return sameMatch({ ...match, pinned: {}, benchIds: [] });
+}
+
+/** The same match with the planner choosing who plays the whole match. */
+function automaticWholeMatch(match: MatchState): MatchState {
+  return sameMatch({ ...match, fullTimeIds: [] });
+}
+
+/** One object per setup, so the plan cache finds it again. */
+function sameMatch(base: MatchState): MatchState {
   const key = JSON.stringify(base);
   const known = baselines.get(key);
   if (known) return known;
@@ -171,6 +180,12 @@ export function usePlan(opts: { baseline?: boolean } = {}): PlanState & {
    * are no changes; undefined while it is being made.
    */
   baseline?: Plan | null;
+  /**
+   * With `baseline`: the best plan with the planner choosing who plays the whole match, so the choices
+   * that are as good stay visible after the coach picks one. null when the coach chose nobody; undefined
+   * while it is being made.
+   */
+  automatic?: Plan | null;
 } {
   const squad = useStore((s) => s.squad);
   const match = useStore((s) => s.match);
@@ -196,7 +211,23 @@ export function usePlan(opts: { baseline?: boolean } = {}): PlanState & {
   }, [inputs, baseMatch, mainDone]);
   const baseline = baseMatch ? baseResult?.plan : null;
 
-  if (result) return { ...result, pending: false, baseline };
-  if (latest) return { ...latest, pending: true, baseline };
-  return { formation: matchFormation(inputs.match.formationId), players: availablePlayers(inputs.squad, inputs.match), pending: true, baseline };
+  // the same for the plan without a whole-match choice
+  const autoMatch = opts.baseline && (inputs.match.fullTimeIds ?? []).length > 0 ? automaticWholeMatch(inputs.match) : undefined;
+  const autoResult = autoMatch ? cached({ squad: inputs.squad, match: autoMatch, played: inputs.played }) : undefined;
+  useEffect(() => {
+    if (!autoMatch || !mainDone) return undefined;
+    const auto = { squad: inputs.squad, match: autoMatch, played: inputs.played };
+    return cached(auto) ? undefined : plan(auto, rerender, false);
+  }, [inputs, autoMatch, mainDone]);
+  const automatic = autoMatch ? autoResult?.plan : null;
+
+  if (result) return { ...result, pending: false, baseline, automatic };
+  if (latest) return { ...latest, pending: true, baseline, automatic };
+  return {
+    formation: matchFormation(inputs.match.formationId),
+    players: availablePlayers(inputs.squad, inputs.match),
+    pending: true,
+    baseline,
+    automatic,
+  };
 }

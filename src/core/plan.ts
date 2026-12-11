@@ -71,6 +71,11 @@ export interface Plan {
   fullTimeOptions: string[];
   /** The outfield players' limits the plan keeps to (arrive late, leave early, at most so long). */
   limits?: Record<string, PlayerLimit>;
+  /**
+   * Outfield players who play one of the shortest shares in an equally good plan; the others are needed on
+   * a longer share (see `explainMinutes`). Missing in plans made by older versions.
+   */
+  shortOptions?: string[];
   /** Too few substitutes to plan the players' limits, so the plan leaves them out. */
   limitsIgnored?: boolean;
 }

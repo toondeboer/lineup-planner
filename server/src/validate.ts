@@ -1,3 +1,4 @@
+import { cleanLimit, type PlayerLimit } from '../../src/core/limits';
 import { emptyMatch, PERIOD_COUNTS, PERIOD_LIMITS, type MatchState } from '../../src/core/match';
 import { MAX_GOALS } from '../../src/core/sanitize';
 import type { Goal, PlayedMatch, PlayedMinutes } from '../../src/core/season';
@@ -19,6 +20,10 @@ export const LIMITS = {
   fullTimeIds: 10,
   /** Players moved to the bench at kick-off. */
   benchIds: 30,
+  /** Players with a limit (arrive late, leave early, at most so long). */
+  limits: 30,
+  /** Players who must start (at most every outfield place). */
+  startIds: 10,
   /** Players in one played match (squad members and guests who were there). */
   playedPlayers: 60,
   /** Longest match, in minutes. */
@@ -126,6 +131,20 @@ const MATCH_FIELDS: { [K in keyof MatchState]: (v: unknown) => MatchState[K] } =
   },
   fullTimeIds: (v) => ids(v, 'fullTimeIds', LIMITS.fullTimeIds),
   benchIds: (v) => ids(v, 'benchIds', LIMITS.benchIds),
+  startIds: (v) => ids(v, 'startIds', LIMITS.startIds),
+  limits: (v) => {
+    const entries = Object.entries(object(v, 'limits'));
+    if (entries.length > LIMITS.limits) throw new InvalidError('limits');
+    return Object.fromEntries(
+      entries.map(([playerId, limit]) => {
+        // only known fields, whole minutes within the longest match, and not both arriving and leaving
+        const obj = object(limit, 'limits');
+        const clean = cleanLimit(obj);
+        if (!clean || Object.keys(obj).length !== Object.keys(clean).length) throw new InvalidError('limits');
+        return [id(playerId, 'limits'), clean satisfies PlayerLimit];
+      }),
+    );
+  },
   seasonStart: (v) => {
     if (v !== '' && (typeof v !== 'string' || !DATE.test(v))) throw new InvalidError('seasonStart');
     return v;
@@ -191,11 +210,12 @@ export function playedMatch(v: unknown): PlayedMatch {
     const played = minutes(row.played);
     const bench = minutes(row.bench);
     if (played + bench > matchMinutes) throw new InvalidError(field);
-    for (const flag of ['benchStart', 'keeper'] as const) {
+    for (const flag of ['benchStart', 'keeper', 'limited'] as const) {
       if (row[flag] !== undefined && typeof row[flag] !== 'boolean') throw new InvalidError(field);
     }
     players[id(playerId, field)] = { played, bench, benchStart: row.benchStart === true };
     if (row.keeper === true) players[playerId].keeper = true;
+    if (row.limited === true) players[playerId].limited = true;
   }
   const match: PlayedMatch = { id: id(obj.id, field), date: obj.date, matchMinutes, players };
   const count = (x: unknown) => {

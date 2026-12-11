@@ -1,4 +1,5 @@
 import { ALL_FORMATIONS } from './formations';
+import { cleanLimits } from './limits';
 import { emptyMatch, validFormat, type MatchState } from './match';
 import type { Goal, PlayedMatch, PlayedMinutes } from './season';
 import { ROLES, type Player, type Rating, type Role } from './types';
@@ -86,6 +87,8 @@ export function cleanMatch(v: unknown): MatchState {
     fullTimeIds: cleanIds(m.fullTimeIds),
     seasonStart: typeof m.seasonStart === 'string' && DATE.test(m.seasonStart) ? m.seasonStart : '',
     benchIds: cleanIds(m.benchIds),
+    limits: cleanLimits(m.limits),
+    startIds: cleanIds(m.startIds),
     ...(validFormat(m.periods, m.periodMinutes)
       ? { periods: m.periods as number, periodMinutes: m.periodMinutes as number }
       : { periods: emptyMatch.periods, periodMinutes: emptyMatch.periodMinutes }),
@@ -112,6 +115,7 @@ export function cleanPlayedMatch(v: unknown): PlayedMatch | null {
       if ((m.played as number) + (m.bench as number) > matchMinutes) continue;
       players[id] = { played: m.played as number, bench: m.bench as number, benchStart: m.benchStart === true };
       if (m.keeper === true) players[id].keeper = true;
+      if (m.limited === true) players[id].limited = true;
     }
   }
   const match: PlayedMatch = { id: v.id, date: v.date, matchMinutes, players };

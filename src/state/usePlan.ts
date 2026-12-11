@@ -100,6 +100,8 @@ function plan(inputs: Inputs, onDone: () => void, remember = true): () => void {
         periods: match.periods,
         fullTimeIds: match.fullTimeIds ?? [],
         benchIds: match.benchIds ?? [],
+        startIds: match.startIds ?? [],
+        limits: match.limits ?? {},
         season: seasonInput(seasonTotals(played, match.seasonStart ?? '')),
         seed: match.seed ? match.seed : undefined,
         timeLimitMs: TIME_LIMIT_MS,

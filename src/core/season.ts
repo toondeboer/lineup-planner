@@ -1,3 +1,4 @@
+import { limitWindow } from './limits';
 import { lineupAt, type Plan } from './plan';
 
 /*
@@ -20,6 +21,11 @@ export interface PlayedMinutes {
    * Missing means false.
    */
   keeper?: boolean;
+  /**
+   * Had a limit this match (arrived late, left early, or played at most so long): their minutes don't count
+   * for minutes owed, either way. Missing means false.
+   */
+  limited?: boolean;
 }
 
 /** One of our goals. Unknown scorer or assist: null. */
@@ -66,7 +72,13 @@ export function playedMinutes(plan: Plan, changes: MatchChange[] = []): Record<s
   const M = plan.matchMinutes;
   const ids = Object.keys(plan.minutes);
   const on = new Map(ids.map((id) => [id, new Uint8Array(M)]));
-  const able = new Map(ids.map((id) => [id, new Uint8Array(M).fill(1)]));
+  // a player who arrives late or leaves early is only there part of the match
+  const able = new Map(
+    ids.map((id) => {
+      const [from, to] = limitWindow(plan.limits?.[id], M);
+      return [id, new Uint8Array(M).fill(1, from, to)];
+    }),
+  );
   const bounds = [...new Set([0, ...plan.substitutions.map((s) => s.minute), M])].sort((a, b) => a - b);
   for (let b = 0; b < bounds.length - 1; b++) {
     for (const id of Object.values(lineupAt(plan, bounds[b]))) on.get(id)?.fill(1, bounds[b], bounds[b + 1]);
@@ -117,7 +129,13 @@ export function playedMinutes(plan: Plan, changes: MatchChange[] = []): Record<s
     }
     // someone who didn't play at all and wasn't there isn't part of this match
     if (played === 0 && bench === 0) continue;
-    result[id] = { played, bench, benchStart: a[0] === 1 && o[0] === 0, ...(keepers.has(id) ? { keeper: true } : {}) };
+    result[id] = {
+      played,
+      bench,
+      benchStart: a[0] === 1 && o[0] === 0,
+      ...(keepers.has(id) ? { keeper: true } : {}),
+      ...(plan.limits?.[id] ? { limited: true } : {}),
+    };
   }
   return result;
 }
@@ -181,14 +199,16 @@ export function seasonRecord(history: PlayedMatch[], since = ''): SeasonRecord {
  * share is their available minutes (pitch + bench) times the outfield minutes on the pitch divided by
  * every outfield player's available minutes. With 13 outfield players there all match that is
  * 10 × 90 / 13 ≈ 69.2 minutes each. A player who left injured was available for less, so their fair
- * share is smaller too.
+ * share is smaller too. A player with a limit (arrived late, left early, at most so long) is left out like
+ * a goalkeeper: their minutes are their own business, not owed in either direction.
  */
 export function seasonTotals(history: PlayedMatch[], since = ''): Record<string, SeasonTotals> {
   const totals: Record<string, SeasonTotals> = {};
   for (const match of history) {
     if (match.date < since) continue;
     const entries = Object.entries(match.players);
-    const outfield = entries.filter(([, m]) => !m.keeper);
+    // keepers and limited players are left out of the shares
+    const outfield = entries.filter(([, m]) => !m.keeper && !m.limited);
     const pitch = outfield.reduce((sum, [, m]) => sum + m.played, 0);
     const available = outfield.reduce((sum, [, m]) => sum + m.played + m.bench, 0);
     const total = (id: string) =>
@@ -204,6 +224,7 @@ export function seasonTotals(history: PlayedMatch[], since = ''): Record<string,
         continue;
       }
       if (m.benchStart) t.benchStarts++;
+      if (m.limited) continue;
       if (available > 0) t.owed += ((m.played + m.bench) * pitch) / available - m.played;
     }
     for (const goal of match.goals ?? []) {

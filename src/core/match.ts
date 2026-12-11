@@ -1,3 +1,4 @@
+import type { PlayerLimit } from './limits';
 import type { Player, Rating, Role } from './types';
 
 /** The setup of the upcoming match. Shared between the app and the team server. */
@@ -38,6 +39,13 @@ export interface MatchState {
   periods: number;
   /** Minutes per half or quarter. Older saves and teams may lack it (then 45). */
   periodMinutes: number;
+  /**
+   * Players who arrive late, leave early or play at most so long, by id (see `PlayerLimit`). Only for this
+   * match. Older saves and teams may lack it.
+   */
+  limits: Record<string, PlayerLimit>;
+  /** Players who must not be on the bench at kick-off. Only for this match. Older saves and teams may lack it. */
+  startIds: string[];
 }
 
 /** A match is played in halves or in quarters. */
@@ -85,9 +93,11 @@ export const emptyMatch: MatchState = {
   benchIds: [],
   periods: 2,
   periodMinutes: 45,
+  limits: {},
+  startIds: [],
 };
 
-/** Removes a player from the match (availability, guests, keeper choice, pins and temporary ratings). */
+/** Removes a player from the match (availability, guests, keeper choice, pins, temporary ratings and limits). */
 export function withoutPlayer(match: MatchState, id: string): MatchState {
   return {
     ...match,
@@ -98,6 +108,8 @@ export function withoutPlayer(match: MatchState, id: string): MatchState {
     tempRatings: Object.fromEntries(Object.entries(match.tempRatings ?? {}).filter(([p]) => p !== id)),
     fullTimeIds: (match.fullTimeIds ?? []).filter((p) => p !== id),
     benchIds: (match.benchIds ?? []).filter((p) => p !== id),
+    limits: Object.fromEntries(Object.entries(match.limits ?? {}).filter(([p]) => p !== id)),
+    startIds: (match.startIds ?? []).filter((p) => p !== id),
   };
 }
 

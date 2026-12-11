@@ -65,6 +65,7 @@ function AppStack() {
         <Stack.Screen name="settings" options={{ presentation: 'modal', title: s.settings }} />
         <Stack.Screen name="played" options={{ presentation: 'modal', title: s.played }} />
         <Stack.Screen name="edit-match/[id]" options={{ presentation: 'modal', title: s.editMatch }} />
+        <Stack.Screen name="limit/[id]" options={{ presentation: 'modal', title: s.limit }} />
       </Stack>
     </>
   );

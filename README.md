@@ -100,6 +100,24 @@ pitch for the whole match. The Plan tab lists who can play the whole match in an
 plan; the coach can pick one of them, or anyone else (`match.fullTimeIds`), and the planner makes
 the best plan around that choice.
 
+## Late, early and limited players
+
+On the Match tab the coach can give a player a limit for this match (`match.limits`, `src/core/limits.ts`):
+arrives at 30', leaves at 60', or plays at most N minutes (fitness, back from injury). It also sets where a
+player is at kick-off: the planner decides, on the pitch in any position (`match.startIds`), or on the bench
+(`match.benchIds`, the same as moving them there on the Plan tab). A limited player plays **one stretch**: a late arriver comes on once and
+stays on, one who leaves early starts and goes off once, and with only a maximum the planner picks whichever
+gives the better lineup. They play their fair share, or less when the limit says so, never more.
+
+In the planner a limited player is a fixed member of a rotation group whose segments are fitted around
+them: the end player sits out the first segment, the start player the last, and the free members split the
+rest. Two limited players can share one place (one leaves at half-time, the other arrives then). The split
+search (`limitedSplits`) picks the group sizes that keep everyone else's minutes as equal as possible. Without
+substitutes the limits are ignored, and the Plan tab says so. A late arriver's pin and "starts" are dropped.
+
+Season minutes: a limited player's match doesn't count for minutes owed (`PlayedMinutes.limited`); the
+others' fair shares are worked out without them, as for goalkeepers.
+
 ## After the match and season minutes
 
 After a match, **Plan → Confirm the minutes** (`src/app/played.tsx`) records the score (− and +), then for each of

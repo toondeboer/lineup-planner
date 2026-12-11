@@ -2,12 +2,13 @@ import { rating } from './fit';
 import { planGoalkeepers } from './goalkeepers';
 import { DEFAULT_MAX_GROUP_SIZE } from './groups';
 import { MAX_SOLVABLE_GROUP } from './groupSolver';
+import { cleanLimits, type PlayerLimit } from './limits';
 import type { Plan, PlanGroup, PlanWarning, PositionChange, Substitution } from './plan';
 import { lineupAt, slotGoalkeeper } from './plan';
 import type { SeasonInput } from './season';
 import { lineupSearch, runToEnd, type SolvedGroup } from './solver';
 import type { Formation, Player, Slot } from './types';
-import { DEFAULT_MATCH_MINUTES, groupWindows } from './windows';
+import { DEFAULT_MATCH_MINUTES } from './windows';
 
 export interface PlanInput {
   formation: Formation;
@@ -43,6 +44,13 @@ export interface PlanInput {
   fullTimeIds?: string[];
   /** Outfield players who start on the bench (moved there by the coach). Others are ignored. */
   benchIds?: string[];
+  /** Outfield players who must not start on the bench. */
+  startIds?: string[];
+  /**
+   * Outfield players who arrive late, leave early or play at most so long (see `PlayerLimit`). A late
+   * arriver can't start, so their pin and start are dropped; one who leaves early can't start on the bench.
+   */
+  limits?: Record<string, PlayerLimit>;
   /**
    * The season so far (see `seasonTotals`). Among equally good plans, whoever is owed most minutes gets
    * the extra minutes, and whoever started on the bench least often starts there.
@@ -88,7 +96,9 @@ export function* planSearch(input: PlanInput): Generator<void, Plan, void> {
 
   const pinned = input.pinned ?? {};
   validatePins(pinned, formation, players);
-  const pinnedOutfield = Object.fromEntries(Object.entries(pinned).filter(([slot]) => slot !== gkSlotId));
+  const limits = cleanLimits(input.limits ?? {}, matchMinutes);
+  const late = (id: string) => limits[id]?.arrive !== undefined;
+  const pinnedOutfield = Object.fromEntries(Object.entries(pinned).filter(([slot, id]) => slot !== gkSlotId && !late(id)));
   const outfieldPinned = new Set(Object.values(pinnedOutfield));
 
   let goalkeeperIds =
@@ -109,6 +119,8 @@ export function* planSearch(input: PlanInput): Generator<void, Plan, void> {
   const outfield = players
     .filter((p) => !goalkeeperIds.includes(p.id))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  // goalkeepers play their halves (limits are for outfield players)
+  const outfieldLimits = Object.fromEntries(Object.entries(limits).filter(([id]) => outfield.some((p) => p.id === id)));
 
   const result = yield* lineupSearch({
     players: outfield,
@@ -118,7 +130,9 @@ export function* planSearch(input: PlanInput): Generator<void, Plan, void> {
     pinned: pinnedOutfield,
     strict: input.strictSwaps ?? false,
     fullTime: input.fullTimeIds,
-    bench: input.benchIds,
+    bench: (input.benchIds ?? []).filter((id) => limits[id]?.leave === undefined),
+    start: (input.startIds ?? []).filter((id) => !late(id)),
+    limits: outfieldLimits,
     season: input.season,
     seed: input.seed,
     timeLimitMs: input.timeLimitMs,
@@ -127,6 +141,8 @@ export function* planSearch(input: PlanInput): Generator<void, Plan, void> {
   plan.optimal = result.optimal;
   plan.alternatives = result.alternatives;
   plan.fullTimeOptions = result.fullTimeOptions;
+  if (result.limitsIgnored) plan.limitsIgnored = true;
+  else if (Object.keys(outfieldLimits).length > 0) plan.limits = outfieldLimits;
   return plan;
 }
 
@@ -158,10 +174,11 @@ function buildPlan(
 
   // Stable group order: top-left of the pitch first.
   const sorted = [...solved].sort((a, b) => firstSlotKey(a.slots) - firstSlotKey(b.slots));
-  sorted.forEach(({ solution }, index) => {
+  sorted.forEach(({ solution, segments }, index) => {
     const { order, assignments } = solution;
     const g = order.length;
-    const windows = g === 1 ? [] : groupWindows(g, matchMinutes);
+    // the minutes at which the group's segments end (equal parts, or fitted around a limited player)
+    const windows = segments.slice(0, -1).map((_, k) => segments.slice(0, k + 1).reduce((a, b) => a + b, 0));
     const slotIds = [...new Set(assignments.flatMap((a) => Object.values(a).map((slot) => slot.id)))];
     groups.push({ id: `G${index + 1}`, slotIds, memberIds: order.map((p) => p.id), windows });
     for (const [playerId, slot] of Object.entries(assignments[0])) starting[slot.id] = playerId;

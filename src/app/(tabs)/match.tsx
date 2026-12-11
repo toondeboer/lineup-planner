@@ -3,11 +3,8 @@ import {
   chooseGoalkeepers,
   cleanLimit,
   describeRotation,
-  formationsFor,
   matchFormation,
   matchFormat,
-  PERIOD_COUNTS,
-  TEAM_SIZES,
   teamSize,
   type Rating,
   type Role,
@@ -23,11 +20,7 @@ export default function MatchScreen() {
   const match = useStore((s) => s.match);
   const toggleAvailable = useStore((s) => s.toggleAvailable);
   const setAll = useStore((s) => s.setAllAvailable);
-  const setFormation = useStore((s) => s.setFormation);
-  const setTeamSize = useStore((s) => s.setTeamSize);
-  const setFormat = useStore((s) => s.setFormat);
   const toggleGoalkeeper = useStore((s) => s.toggleGoalkeeper);
-  const setStrictSwaps = useStore((s) => s.setStrictSwaps);
   const setTempRating = useStore((s) => s.setTempRating);
   const clearTempRatings = useStore((s) => s.clearTempRatings);
 
@@ -38,8 +31,6 @@ export default function MatchScreen() {
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? squad.find((p) => p.id === id)?.name ?? id;
   const size = teamSize(matchFormation(match.formationId));
   const { periods, periodMinutes } = matchFormat(match);
-  // steps of 5 minutes, landing on multiples of 5 (4 × 12 becomes 4 × 15 with "longer")
-  const step = (by: 1 | -1) => setFormat(periods, by > 0 ? Math.floor(periodMinutes / 5) * 5 + 5 : Math.ceil(periodMinutes / 5) * 5 - 5);
   // what a player's limit chip says: "Sam · from 30' · max 40'"
   const limitLabel = (id: string, name: string) => {
     const limit = cleanLimit(match.limits?.[id], periods * periodMinutes);
@@ -58,6 +49,19 @@ export default function MatchScreen() {
   return (
     <Screen>
       <Title>{s.screens.match}</Title>
+
+      {/* how the team plays rarely changes: it lives in Settings, with a line here to see and change it */}
+      <Card>
+        <Row justify="space-between" wrap={false}>
+          <Grow>
+            <Heading>{t.setup}</Heading>
+            <Text>
+              {[t.teamSize(size), formationName(s, matchFormation(match.formationId)), t.lengthShort(periods, periodMinutes), match.strictSwaps ? t.likeForLike : t.mayShift].join(' · ')}
+            </Text>
+          </Grow>
+          <Button label={t.change} kind="secondary" onPress={() => router.push('/settings')} />
+        </Row>
+      </Card>
 
       <Card>
         <Heading>{t.whoIsPlaying}</Heading>
@@ -122,52 +126,6 @@ export default function MatchScreen() {
       )}
 
       <Card>
-        <Heading>{t.format}</Heading>
-        <Muted>{t.formatHint}</Muted>
-        <Row>
-          {TEAM_SIZES.map((n) => (
-            <Chip key={n} label={t.teamSize(n)} selected={size === n} onPress={() => setTeamSize(n)} />
-          ))}
-        </Row>
-        <Row>
-          {PERIOD_COUNTS.map((n) => (
-            <Chip
-              key={n}
-              label={n === 2 ? t.halves : t.quarters}
-              selected={periods === n}
-              // keep the match about as long: 2 × 30 becomes 4 × 15, 2 × 45 becomes 4 × 25 (whole fives)
-              onPress={() => {
-                const minutes = (periods * periodMinutes) / n;
-                setFormat(n, Number.isInteger(minutes) ? minutes : Math.round(minutes / 5) * 5);
-              }}
-            />
-          ))}
-        </Row>
-        <Row wrap={false}>
-          <Chip
-            label="−"
-            accessibilityLabel={t.shorter}
-            onPress={() => step(-1)}
-          />
-          <Text tabular>{t.length(periods, periodMinutes)}</Text>
-          <Chip
-            label="+"
-            accessibilityLabel={t.longer}
-            onPress={() => step(1)}
-          />
-        </Row>
-      </Card>
-
-      <Card>
-        <Heading>{t.formation}</Heading>
-        <Row>
-          {formationsFor(size).map((f) => (
-            <Chip key={f.id} label={formationName(s, f)} selected={match.formationId === f.id} onPress={() => setFormation(f.id)} />
-          ))}
-        </Row>
-      </Card>
-
-      <Card>
         <Heading>{t.goalkeeper}</Heading>
         <Muted>
           {match.goalkeeperIds.length ? t.keepersPicked : t.keepersAuto(s.common.list(keepers.map(nameOf)))}
@@ -176,15 +134,6 @@ export default function MatchScreen() {
           {players.map((p) => (
             <Chip key={p.id} label={p.name} selected={match.goalkeeperIds.includes(p.id)} onPress={() => toggleGoalkeeper(p.id)} />
           ))}
-        </Row>
-      </Card>
-
-      <Card>
-        <Heading>{t.substitutions}</Heading>
-        <Muted>{t.swapsHint}</Muted>
-        <Row>
-          <Chip label={t.mayShift} selected={!match.strictSwaps} onPress={() => setStrictSwaps(false)} />
-          <Chip label={t.likeForLike} selected={!!match.strictSwaps} onPress={() => setStrictSwaps(true)} />
         </Row>
       </Card>
 

@@ -6,7 +6,7 @@ occasional guests (saved once, picked per match). Targets web, iOS and Android f
 
 ## How the rotation works
 
-- Any team size from 5 v 5 to 11 v 11, in 2 halves or 4 quarters (Match tab → Match format; 11 v 11 and
+- Any team size from 5 v 5 to 11 v 11, in 2 halves or 4 quarters (Settings → Team → Match format; 11 v 11 and
   2 × 45 by default). The formation sets the team size: 11-a-side formations keep their ids (`433`), smaller
   ones start with the size (`8-331`, see `SMALL_SIDED_FORMATIONS` in `src/core/formations.ts`). The goalkeeper is
   fixed and not part of the rotation (two keepers play a half each), so in 11 v 11 10 outfield places rotate
@@ -43,7 +43,7 @@ for these priorities, in this order:
 4. **Most minutes at "preferred", against position shifts.** A teammate who changes position at a
    substitution costs as much as 15 player-minutes at "OK" instead of "preferred". So a shift is made when it
    keeps players in their preferred position for longer than that. Turn shifts off with "Like-for-like only"
-   on the Match tab.
+   in Settings → Team.
 
 How the search works: a *template* is a split of the 10 outfield slots into rotation groups plus a rotation
 pattern per group. A pattern is either like-for-like (whoever comes on takes the place of whoever goes off)
@@ -138,8 +138,12 @@ that sorts by any column (tap a header; again to reverse): matches, minutes, ben
 available minutes on the pitch, minutes per match, bench starts, minutes in goal, goals, assists, and goals,
 assists and both per match and per full match on the pitch (`src/core/stats.ts`: a player's minutes divided by
 each match's length, added up, so it means per 90 minutes in 2 × 45 and per 60 in 4 × 15). Columns are as wide as their
-header, so no label is cut off. **Start a new season** moves the start to today; earlier matches are
-kept but stop counting.
+header, so no label is cut off. **Start a new season** (Settings → Team → Season, admins only in a shared team)
+moves the start to today; earlier matches are kept but stop counting.
+
+**Settings → Team** (`src/ui/TeamSettings.tsx`) holds what rarely changes: match format, formation,
+substitutions and the season. They are match fields, so a shared team shares them. The Match tab shows them in
+one line with a button to change them, and keeps what changes every week.
 
 **In the planner** (`season` in `LineupInput`) the season only breaks ties: among the plans with the best fit, it
 picks the assignment that gives the most minutes to whoever is owed most, then the one that puts those who

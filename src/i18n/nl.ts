@@ -101,6 +101,7 @@ export const nl: Strings = {
     halves: '2 helften',
     quarters: '4 kwarten',
     length: (periods, minutes) => `${periods} × ${minutes} min · ${periods * minutes} min`,
+    lengthShort: (periods, minutes) => `${periods} × ${minutes} min`,
     shorter: 'Korter',
     longer: 'Langer',
     formation: 'Formatie',
@@ -121,6 +122,8 @@ export const nl: Strings = {
       fullMatch: (count) => `${count} hele wedstrijd`,
       groups: (count, parts) => `${count} wisselgroep${count === 1 ? '' : 'en'}: ${parts}.`,
     },
+    setup: 'Teaminstellingen',
+    change: 'Wijzigen',
     limits: 'Later, eerder weg of beperkt',
     limitsHint: 'Tik op een speler die later komt, eerder weg moet, maar kort mag spelen of moet beginnen. Alleen voor deze wedstrijd.',
     limitFrom: (minute) => `vanaf ${minute}'`,
@@ -375,6 +378,11 @@ export const nl: Strings = {
     language: 'Taal',
     phoneSetting: (name) => `Telefooninstelling (${name})`,
     languageHint: 'De app en het opstellingsbericht dat je deelt gebruiken deze taal.',
+    team: 'Team',
+    teamHint: 'Hoe je team speelt. Dat verandert zelden, dus het staat hier in plaats van op het tabblad Wedstrijd.',
+    teamShared: (name) => `Hoe ${name} speelt. Gedeeld: het geldt voor iedereen in het team.`,
+    season: 'Seizoen',
+    phone: 'Deze telefoon',
   },
 
   played: {
@@ -458,7 +466,7 @@ export const nl: Strings = {
       involvementPerFull: ['G+A/HW', 'Goals en assists per hele wedstrijd op het veld'],
     },
     explain:
-      'Tegoed: een eerlijk deel van de veldminuten dat een speler erbij was, min de gespeelde minuten. Als plannen even goed zijn, krijgt wie het meeste tegoed heeft de extra minuten, en begint wie het minst vaak op de bank begon op de bank.',
+      'Tegoed: in elke wedstrijd worden de plekken in het veld eerlijk verdeeld over iedereen die er was. Met 10 plekken, 13 veldspelers en 90 minuten is dat 69 minuten per speler (minder voor wie eerder weg moest). Tegoed telt dat eerlijke deel min de gespeelde minuten op over het seizoen: meer dan 0 betekent minder minuten dan eerlijk. Keepers en spelers met een beperking tellen niet mee. Als plannen even goed zijn, krijgt wie het meeste tegoed heeft de extra minuten, en begint wie het minst vaak op de bank begon op de bank.',
     record: 'Uitslagen',
     recordLine: (played, won, drawn, lost) =>
       `${plural(played, 'wedstrijd', 'wedstrijden')}: ${won} gewonnen · ${drawn} gelijk · ${lost} verloren`,
@@ -491,6 +499,7 @@ export const nl: Strings = {
     newSeason: 'Vandaag een nieuw seizoen beginnen',
     newSeasonConfirm: 'Tik nogmaals: eerdere wedstrijden tellen niet meer mee',
     countAll: 'Alle opgeslagen wedstrijden weer meetellen',
+    seasonInSettings: 'Een nieuw seizoen begin je bij Instellingen.',
   },
 
   backup: {

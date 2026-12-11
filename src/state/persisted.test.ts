@@ -1,11 +1,45 @@
 import { describe, expect, it } from 'vitest';
 import { emptyMatch } from '../core';
-import { emptySync, mergePersisted, migratePersisted, MIGRATIONS, PERSIST_VERSION, type TeamLink } from './persisted';
+import { emptySync, MAX_TEAMS, mergePersisted, migratePersisted, MIGRATIONS, PERSIST_VERSION, type TeamLink, type TeamSlot } from './persisted';
 
-const initial = { squad: [], match: emptyMatch, played: [], team: null as TeamLink | null, sync: emptySync };
+const initial = {
+  squad: [],
+  match: emptyMatch,
+  played: [],
+  team: null as TeamLink | null,
+  sync: emptySync,
+  teamKey: 'k0',
+  teamLabel: '',
+  otherTeams: [] as TeamSlot[],
+};
 const link: TeamLink = { id: 't1', name: 'JO17-1', inviteCode: 'c'.repeat(32), token: 'secret', memberId: 'm1', version: 4 };
 
 describe('mergePersisted', () => {
+  it('opens a save from before multiple teams as the only team', () => {
+    const squad = [{ id: 'p1', name: 'Noah', ratings: { CB: 3 as const } }];
+    const state = mergePersisted({ squad, match: emptyMatch }, initial);
+    expect(state.squad).toEqual(squad);
+    expect(state.teamKey).toBe('k0');
+    expect(state.teamLabel).toBe('');
+    expect(state.otherTeams).toEqual([]);
+  });
+
+  it('keeps the other teams, and repairs or drops damaged ones', () => {
+    const slot = { key: 'k2', label: '  JO11-2 ', squad: [{ id: 'p1', name: 'Noah', ratings: {} }], match: emptyMatch, played: [], team: link, sync: { ...emptySync, dirtyPlayerIds: ['p1'] } };
+    const state = mergePersisted(
+      { teamKey: 'k1', teamLabel: 'First', otherTeams: [slot, { key: 'k1' }, { label: 'no key' }, { ...slot, label: 'twice' }, 5] },
+      initial,
+    );
+    expect(state.teamKey).toBe('k1');
+    expect(state.teamLabel).toBe('First');
+    expect(state.otherTeams).toEqual([{ ...slot, label: 'JO11-2' }]);
+  });
+
+  it('keeps at most the most teams', () => {
+    const many = Array.from({ length: 15 }, (_, i) => ({ key: `k${i + 10}` }));
+    expect(mergePersisted({ teamKey: 'k1', otherTeams: many }, initial).otherTeams).toHaveLength(MAX_TEAMS - 1);
+  });
+
   it('loads a save from before shared teams: same squad and match, not in a team', () => {
     const squad = [{ id: 'p1', name: 'Noah', ratings: { CB: 3 as const } }];
     const saved = { squad, match: { ...emptyMatch, availableIds: ['p1'], formationId: '442' } };

@@ -3,6 +3,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../design';
 import { useStrings } from '../../i18n';
 import { SettingsButton, TabIcon } from '../../ui/icons';
+import { TeamButton } from '../../ui/TeamButton';
 
 export default function TabsLayout() {
   const t = useTheme();
@@ -23,6 +24,8 @@ export default function TabsLayout() {
         headerStyle: { backgroundColor: t.color.bg.surface },
         headerTitleStyle: t.navigation.headerTitle,
         headerRight: () => <SettingsButton label={s.common.settings} onPress={() => router.push('/settings')} />,
+        // the open team, to switch teams from any tab (each tab shows its own title on the page)
+        headerTitle: () => <TeamButton />,
       }}
     >
       <Tabs.Screen

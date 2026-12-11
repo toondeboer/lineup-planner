@@ -40,6 +40,32 @@ export const en = {
     editMatch: 'Edit match',
     stats: 'Stats',
     limit: 'Limits',
+    teams: 'Teams',
+  },
+
+  teams: {
+    defaultName: 'My team',
+    switchLabel: (name: string) => `Team: ${name}. Switch team`,
+    intro: 'Each team has its own squad, match, team settings and season.',
+    open: 'Open',
+    isOpen: 'Open now',
+    players: (n: number) => plural(n, 'player', 'players'),
+    shared: 'shared',
+    local: 'only on this phone',
+    thisTeam: 'This team',
+    name: 'Name on this phone',
+    save: 'Save name',
+    remove: 'Remove this team',
+    removeConfirm: 'Tap again: its players and matches are deleted from this phone',
+    sharedRemove: 'A shared team can’t be removed here. Leave it on the team screen first; its squad then stays on this phone.',
+    lastTeam: 'The only team can’t be removed.',
+    add: 'Add a team',
+    addHint: 'A new team starts with no players and the usual settings.',
+    addEmpty: 'Add empty team',
+    addDemo: 'Add with demo players',
+    full: (max: number) => `This phone has the most teams (${max}). Remove one to add another.`,
+    join: 'Join a shared team',
+    joinHint: 'Paste the invite link a coach sent you. It is added as a new team.',
   },
 
   roles: {
@@ -347,13 +373,10 @@ export const en = {
 
   join: {
     incomplete: "This invite link isn't complete. Ask the coach to send it again.",
-    alreadyInTeam: (team: string) =>
-      `This phone is already in ${team}. To join another team, first leave ${team} on its team screen.`,
     title: (team: string) => `Join ${team}`,
     body: (players: number, coaches: number) =>
       `${plural(players, 'player', 'players')}, ${plural(coaches, 'coach', 'coaches')}. You'll be able to edit the squad and make line-ups together.`,
-    replaces: (players: number) =>
-      `The ${plural(players, 'player', 'players')} on this phone will be replaced by the team's squad.`,
+    addsTeam: 'It is added as a new team on this phone. Your other teams stay as they are.',
     joining: 'Joining…',
     join: 'Join team',
     checking: 'Checking the invite…',
@@ -362,6 +385,7 @@ export const en = {
 
   errors: {
     generic: 'Something went wrong. Try again.',
+    tooManyTeams: (max: number) => `This phone already has ${max} teams. Remove one on the Teams screen first.`,
     offline: "Couldn't reach the server. Check your connection and try again.",
     lostAccess: "You're no longer in this team. The squad stays on this device.",
     inviteNotFound: "This invite link doesn't work any more. Ask a coach for a new one.",

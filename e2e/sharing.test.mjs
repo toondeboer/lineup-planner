@@ -110,7 +110,7 @@ test(SHARE_TEST, { timeout: 120_000 }, withReport(SHARE_TEST, async () => {
   const link = await a.page.getByText(/\/join\/[0-9a-f]{32}/).textContent();
   await a.page.goBack();
 
-  // B has a player of their own, opens the link and joins: the team's squad replaces theirs
+  // B has a player of their own, opens the link and joins: the team is added next to B's own team
   const b = await coach();
   await b.page.goto(base);
   await btn(b.page, 'Add player').click();
@@ -121,12 +121,13 @@ test(SHARE_TEST, { timeout: 120_000 }, withReport(SHARE_TEST, async () => {
   await btn(b.page, 'Edit Local Lars').waitFor();
   await b.page.goto(link);
   await b.page.getByText('Join JO17-1').waitFor();
-  await b.page.getByText(/1 player on this phone will be replaced/).waitFor();
+  await b.page.getByText('It is added as a new team on this phone. Your other teams stay as they are.').waitFor();
   await b.page.getByLabel('Your name').fill('Coach B');
   await btn(b.page, 'Join team').click();
   await b.page.getByText(/up to date/).waitFor();
   assert.equal(await b.page.getByRole('button', { name: /^Edit / }).count(), 15);
   assert.equal(await b.page.getByText('Local Lars').count(), 0);
+  await btn(b.page, 'Team: JO17-1. Switch team').waitFor();
 
   // A's edit reaches B through polling, without a reload
   await renamePlayer(a.page, 'Noah', 'Noah A');
@@ -151,6 +152,12 @@ test(SHARE_TEST, { timeout: 120_000 }, withReport(SHARE_TEST, async () => {
   await btn(b.page, 'Tap again to leave (the squad stays on this device)').click();
   await btn(b.page, 'Share with your coaches').waitFor();
   assert.equal(await b.page.getByRole('button', { name: /^Edit / }).count(), 15);
+  // the copy keeps the team's name, and B's own team is still there
+  await b.page.goBack();
+  await btn(b.page, 'Team: JO17-1. Switch team').click();
+  await b.page.getByText('1 player · only on this phone').waitFor();
+  await btn(b.page, 'Open').click();
+  await btn(b.page, 'Edit Local Lars').waitFor();
   await btn(a.page, 'Team & invite link').click();
   await a.page.getByText('Coach A (you) · Admin').waitFor();
   assert.equal(await a.page.getByText('Coach B').count(), 0);

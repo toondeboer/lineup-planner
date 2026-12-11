@@ -22,9 +22,20 @@ import {
   type Rating,
   type Role,
 } from '../core';
-import { emptySync, mergePersisted, migratePersisted, PERSIST_VERSION, type SyncState, type TeamLink } from './persisted';
+import {
+  emptySync,
+  MAX_TEAM_LABEL,
+  MAX_TEAMS,
+  mergePersisted,
+  migratePersisted,
+  PERSIST_VERSION,
+  type SyncState,
+  type TeamLink,
+  type TeamSlot,
+} from './persisted';
 
-export type { MatchState, SyncState, TeamLink };
+export type { MatchState, SyncState, TeamLink, TeamSlot };
+export { MAX_TEAMS };
 
 /** Where a player is at kick-off: the coach's choice, or the planner's ('auto'). */
 export type Kickoff = 'auto' | 'pitch' | 'bench';
@@ -45,6 +56,26 @@ interface Store {
   team: TeamLink | null;
   /** Local changes to the shared team that are not saved to it yet. */
   sync: SyncState;
+  /** Identifies the open team on this phone. */
+  teamKey: string;
+  /** The coach's name for the open team on this phone; empty: the shared team's name, or a default. */
+  teamLabel: string;
+  /** The other teams on this phone (see `TeamSlot`). */
+  otherTeams: TeamSlot[];
+  /**
+   * Opens a new team (empty, or with the demo players), keeping the open one as another team. False when
+   * the phone already has `MAX_TEAMS`.
+   */
+  addTeam: (label: string, withDemo?: boolean) => boolean;
+  /** Opens another team on this phone; the open one is kept as it is, unsaved shared changes included. */
+  switchTeam: (key: string) => void;
+  /** The team's name on this phone. */
+  renameTeam: (key: string, label: string) => void;
+  /**
+   * Removes a team that isn't shared (leave a shared team first). The last team can't be removed. Removing
+   * the open team opens another one.
+   */
+  removeTeam: (key: string) => void;
   upsertPlayer: (player: Player) => void;
   removePlayer: (id: string) => void;
   /** Fills an empty squad with 15 demo players, all available. Does nothing if the squad has players. */
@@ -124,6 +155,38 @@ interface Store {
 
 export const newId = () => Math.random().toString(36).slice(2, 10);
 
+/** The open team, as a slot to keep while another team is open. */
+const openSlot = (s: Store): TeamSlot => ({
+  key: s.teamKey,
+  label: s.teamLabel,
+  squad: s.squad,
+  match: s.match,
+  played: s.played,
+  team: s.team,
+  sync: s.sync,
+});
+
+/** The store fields that open `slot`. */
+const opened = (slot: TeamSlot) => ({
+  teamKey: slot.key,
+  teamLabel: slot.label,
+  squad: slot.squad,
+  match: slot.match,
+  played: slot.played,
+  team: slot.team,
+  sync: slot.sync,
+});
+
+/** A team's name: the coach's own name for it, else the shared team's name, else `fallback`. */
+export function teamName(slot: Pick<TeamSlot, 'label' | 'team'>, fallback: string): string {
+  return slot.label || slot.team?.name || fallback;
+}
+
+/** Every team on this phone: the open one first. */
+export function allTeams(s: Pick<Store, 'teamKey' | 'teamLabel' | 'squad' | 'match' | 'played' | 'team' | 'sync' | 'otherTeams'>): (TeamSlot & { open: boolean })[] {
+  return [{ ...openSlot(s as Store), open: true }, ...s.otherTeams.map((t) => ({ ...t, open: false }))];
+}
+
 export const useStore = create<Store>()(
   persist(
     (set, get) => ({
@@ -132,6 +195,50 @@ export const useStore = create<Store>()(
       played: [],
       team: null,
       sync: emptySync,
+      teamKey: newId(),
+      teamLabel: '',
+      otherTeams: [],
+      addTeam: (label, withDemo = false) => {
+        const s = get();
+        if (s.otherTeams.length + 1 >= MAX_TEAMS) return false;
+        const squad = withDemo ? demoSquad(newId) : [];
+        set({
+          otherTeams: [...s.otherTeams, openSlot(s)],
+          teamKey: newId(),
+          teamLabel: label.trim().slice(0, MAX_TEAM_LABEL),
+          squad,
+          match: { ...emptyMatch, availableIds: squad.map((p) => p.id) },
+          played: [],
+          team: null,
+          sync: emptySync,
+        });
+        return true;
+      },
+      switchTeam: (key) =>
+        set((s) => {
+          const i = s.otherTeams.findIndex((t) => t.key === key);
+          if (i < 0) return {};
+          const otherTeams = [...s.otherTeams];
+          otherTeams[i] = openSlot(s);
+          return { ...opened(s.otherTeams[i]), otherTeams };
+        }),
+      renameTeam: (key, label) =>
+        set((s) => {
+          const clean = label.trim().slice(0, MAX_TEAM_LABEL);
+          if (key === s.teamKey) return { teamLabel: clean };
+          return { otherTeams: s.otherTeams.map((t) => (t.key === key ? { ...t, label: clean } : t)) };
+        }),
+      removeTeam: (key) =>
+        set((s) => {
+          if (key === s.teamKey) {
+            if (s.team || s.otherTeams.length === 0) return {};
+            const [next, ...rest] = s.otherTeams;
+            return { ...opened(next), otherTeams: rest };
+          }
+          const slot = s.otherTeams.find((t) => t.key === key);
+          if (!slot || slot.team) return {};
+          return { otherTeams: s.otherTeams.filter((t) => t.key !== key) };
+        }),
       upsertPlayer: (player) =>
         set((s) => ({
           squad: s.squad.some((p) => p.id === player.id)
@@ -331,7 +438,8 @@ export const useStore = create<Store>()(
       setStrictSwaps: (strictSwaps) => set((s) => ({ match: { ...s.match, strictSwaps, seed: 0 } })),
       connectTeam: (team, squad, match, played, sync = emptySync) =>
         set({ team, squad, match: { ...emptyMatch, ...match }, played: sortPlayed(played), sync }),
-      disconnectTeam: () => set({ team: null, sync: emptySync }),
+      // the squad stays as a team on this phone, under the shared team's name
+      disconnectTeam: () => set((s) => ({ team: null, sync: emptySync, teamLabel: s.teamLabel || s.team?.name || '' })),
       updateTeam: (fields) => set((s) => (s.team ? { team: { ...s.team, ...fields } } : {})),
     }),
     {

@@ -231,6 +231,20 @@ the coach joins a shared team (below).
 | iOS app on TestFlight ([release docs](docs/release.md)) | internal testing done; external testers parked |
 | Android app | not started |
 
+## Several teams on one phone
+
+The open team's name is at the top of every tab; tapping it opens **Teams** (`src/app/teams.tsx`): open another
+team, add one (empty or with the demo players), rename the open one (the name on this phone only), remove it,
+or join a shared team with an invite link. Each team has its own squad, match, team settings and season; the
+language and backups are per phone. At most `MAX_TEAMS` (10).
+
+The open team lives at the top of the store (`squad`, `match`, `played`, `team`, `sync`), so every screen, the
+planner and the sync engine see one team. The others are `otherTeams` (`TeamSlot`, `src/state/persisted.ts`), and
+switching swaps one in and the open one out, unsaved shared changes included. Only the open team syncs: a
+change made offline stays with its team and is sent when that team is open again. The engine ignores answers
+for a team that is no longer open (no version or access change for the wrong team). Joining with a link adds a
+new team unless the open one is still empty; leaving a shared team keeps its squad under the team's name.
+
 ## Shared teams
 
 Coaches can share their squad: **Share with your coaches** on the Squad tab creates a team and an invite link

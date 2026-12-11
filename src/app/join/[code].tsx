@@ -5,7 +5,7 @@ import { useStrings } from '../../i18n';
 import { useStore } from '../../state/store';
 import { api, isCloudEnabled } from '../../sync/api';
 import { parseInviteCode } from '../../sync/helpers';
-import { errorMessage, joinTeam } from '../../sync/teams';
+import { errorMessage, joinKeepsOpenTeam, joinTeam } from '../../sync/teams';
 import { Button, Card, Heading, Muted, Notice, Screen, TextField } from '../../ui/components';
 
 /** Opened from an invite link: /join/<code>. */
@@ -14,17 +14,17 @@ export default function JoinScreen() {
   const t = s.join;
   const { code: raw } = useLocalSearchParams<{ code: string }>();
   const code = parseInviteCode(String(raw ?? ''));
-  const team = useStore((s) => s.team);
-  const ownPlayers = useStore((s) => s.squad.filter((p) => !p.isDemo).length);
+  // joining adds a new team, unless the open one is still empty
+  const addsTeam = useStore(() => joinKeepsOpenTeam());
   const [preview, setPreview] = useState<InvitePreview | undefined>();
   const [yourName, setYourName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!code || !isCloudEnabled() || team) return;
+    if (!code || !isCloudEnabled()) return;
     api.previewInvite(code).then(setPreview, (e) => setError(errorMessage(e)));
-  }, [code, team]);
+  }, [code]);
 
   // the link may be the first thing opened, so there may be no screen to go back to
   const home = () => router.replace('/');
@@ -36,14 +36,6 @@ export default function JoinScreen() {
   }
   if (!code) {
     return <Message text={t.incomplete} onDone={home} />;
-  }
-  if (team) {
-    return (
-      <Message
-        text={t.alreadyInTeam(team.name)}
-        onDone={home}
-      />
-    );
   }
 
   const join = async () => {
@@ -67,11 +59,7 @@ export default function JoinScreen() {
             <Muted>
               {t.body(preview.playerCount, preview.memberCount)}
             </Muted>
-            {ownPlayers > 0 && (
-              <Notice error>
-                {t.replaces(ownPlayers)}
-              </Notice>
-            )}
+            {addsTeam && <Muted>{t.addsTeam}</Muted>}
             <TextField label={s.team.yourName} value={yourName} onChangeText={setYourName} maxLength={40} autoComplete="name" />
             <Button
               label={busy ? t.joining : t.join}

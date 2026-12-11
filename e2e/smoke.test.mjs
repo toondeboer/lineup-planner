@@ -460,3 +460,32 @@ test('whole match: after choosing someone, only the equally good choices and you
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('several teams on one phone: add one with the demo players, switch, and each keeps its own squad', async () => {
+  const { page, errors } = await open('/');
+  await page.getByRole('button', { name: 'Edit Jan' }).waitFor();
+  await page.getByRole('button', { name: 'Team: My team. Switch team' }).click();
+  // the open team's name field comes first, the new team's second
+  await page.getByLabel('Name on this phone').nth(1).fill('JO9');
+  await page.getByRole('button', { name: 'Add with demo players' }).click();
+  await page.locator('[aria-label="Team: JO9. Switch team"]').first().waitFor();
+  await page.getByRole('button', { name: 'Edit Noah' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Edit Jan' }).count(), 0);
+
+  // its own match too: the plan is for the demo players
+  await page.getByRole('tab', { name: 'Plan' }).click();
+  await page.waitForSelector('[aria-label^="Slot GK"]');
+  await page.getByText(/^14 outfield players on 10 places/).first().waitFor();
+
+  // back to the first team: its squad is as it was
+  // every visited tab keeps its header in the page: the Plan tab's comes last
+  await page.locator('[aria-label="Team: JO9. Switch team"]').last().click();
+  await page.getByText('15 players · only on this phone').first().waitFor();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await page.locator('[aria-label="Team: My team. Switch team"]').first().waitFor();
+  await page.getByRole('tab', { name: 'Squad' }).click();
+  await page.getByRole('button', { name: 'Edit Jan' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Edit Noah' }).count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

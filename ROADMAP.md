@@ -82,7 +82,9 @@ Still open from the README status table: image sharing on a phone, and everythin
 
 ### Later: teams, clubs, distribution
 
-- [ ] **Multiple teams per coach** (M / M), e.g. a coach who runs both the first team and a youth team.
+- [x] **Multiple teams per coach** (M / M), e.g. a coach who runs both the first team and a youth team. The team
+  name at the top of every tab opens Teams: switch, add, rename, remove, join. Only the open team syncs. Still
+  open: copying players from one team to another, and background sync of teams that aren't open.
 - [x] **Cloud sync and shared squads** (M / L). Built without accounts: a secret invite link, member tokens,
   background sync with polling, on AWS (DynamoDB + Lambda) within the free allowances, plus an in-app privacy
   screen. See [docs/plans/shared-teams.md](docs/plans/shared-teams.md). Live since 2026-11-25 and tested on an iPhone
@@ -197,4 +199,4 @@ Still open from the README status table: image sharing on a phone, and everythin
 2. ~~Backup and restore, plus persistence migrations~~ (done).
 3. ~~After-the-match confirmation and season minutes~~ (done; no live match mode).
 4. ~~Configurable match format and Dutch translation~~ (done). ~~Per-player constraints~~ (done).
-5. Multiple teams and a store release.
+5. ~~Multiple teams~~ (done) and a store release.

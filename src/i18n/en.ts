@@ -195,6 +195,8 @@ export const en = {
       season: 'Longer, owed minutes this season',
       either: 'Longer, equally good either way',
       shortest: 'Shortest share',
+      owedShort:
+        'Minutes owed only choose between plans that are equally good on the pitch. Here the positions decide who plays longer, so a player who is owed minutes can still get the shortest share.',
       limited: 'With a limit',
       eitherHint: 'Where the plans are equally good either way, “Show another equally good plan” may swap who plays longer.',
     },
@@ -235,6 +237,7 @@ export const en = {
       equallyGood: 'As good as the best plan:',
       others: 'Others (the plan may get a bit less good):',
       chosen: 'Your choice. The plan is the best one with this choice.',
+      owed: (minutes: number) => `owed ${minutes}'`,
     },
     subs: {
       heading: 'Substitutions',

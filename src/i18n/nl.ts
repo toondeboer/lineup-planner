@@ -197,6 +197,8 @@ export const nl: Strings = {
       season: 'Langer, minuten tegoed dit seizoen',
       either: 'Langer, even goed andersom',
       shortest: 'Kortste deel',
+      owedShort:
+        'Minuten tegoed kiezen alleen tussen plannen die in het veld even goed zijn. Hier bepalen de posities wie langer speelt, dus wie minuten tegoed heeft kan toch het kortste deel krijgen.',
       limited: 'Met een beperking',
       eitherHint: 'Waar de plannen andersom even goed zijn, kan „Toon een ander, even goed plan” wisselen wie langer speelt.',
     },
@@ -237,6 +239,7 @@ export const nl: Strings = {
       equallyGood: 'Net zo goed als het beste plan:',
       others: 'Anderen (het plan kan iets minder goed worden):',
       chosen: 'Jouw keuze. Het plan is het beste plan met deze keuze.',
+      owed: (minutes) => `${minutes}' tegoed`,
     },
     subs: {
       heading: 'Wissels',

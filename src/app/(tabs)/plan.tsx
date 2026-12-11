@@ -165,34 +165,46 @@ function OpenPositions({ plan, formation, players }: { plan: Plan; formation: Fo
  * and one full-match player). The planner's choice comes first, with everyone who can do it in an
  * equally good plan; the coach can pick one of them, or anyone else.
  */
-function WholeMatch({ plan, players }: { plan: Plan; players: Player[] }) {
+function WholeMatch({ plan, automatic, players }: { plan: Plan; automatic: Plan | null | undefined; players: Player[] }) {
   const s = useStrings();
   const t = s.plan.whole;
   const chosen = useStore((st) => st.match.fullTimeIds ?? []);
   const toggle = useStore((st) => st.toggleFullTime);
   const clear = useStore((st) => st.clearFullTime);
   const [everyone, setEveryone] = useState(false);
+  const season = useSeasonTotals();
 
-  const full = plan.groups.filter((g) => g.memberIds.length === 1).map((g) => g.memberIds[0]);
+  const fullOf = (p: Plan) => p.groups.filter((g) => g.memberIds.length === 1).map((g) => g.memberIds[0]);
+  const full = fullOf(plan);
   if (full.length === 0) return null;
   const keepers = new Set(plan.goalkeepers.map((g) => g.playerId));
-  const byName = (a: Player, b: Player) => a.name.localeCompare(b.name, s.locale);
-  const outfield = players.filter((p) => !keepers.has(p.id)).sort(byName);
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? id;
-  const best = new Set([...full, ...plan.fullTimeOptions]);
-  const automatic = chosen.length === 0;
-  const good = automatic ? outfield.filter((p) => best.has(p.id)) : [];
-  const rest = outfield.filter((p) => !good.includes(p));
-  const shown = everyone || !automatic ? rest : rest.filter((p) => full.includes(p.id));
+  // with season minutes, the most owed first, so the coach can choose by them
+  const hasSeason = Object.keys(season).length > 0;
+  const owed = (p: Player) => Math.round(season[p.id]?.owed ?? 0);
+  const order = (a: Player, b: Player) => (hasSeason ? owed(b) - owed(a) : 0) || a.name.localeCompare(b.name, s.locale);
+  const outfield = players.filter((p) => !keepers.has(p.id)).sort(order);
+  const byPlanner = chosen.length === 0;
+  // the choices as good as the best plan come from the plan the planner makes itself, also after a choice
+  const reference = byPlanner ? plan : automatic;
+  const best = new Set(reference ? [...fullOf(reference), ...reference.fullTimeOptions] : full);
+  const good = outfield.filter((p) => best.has(p.id));
+  const rest = outfield.filter((p) => !best.has(p.id));
+  const shown = everyone ? rest : rest.filter((p) => full.includes(p.id));
   const chip = (p: Player) => (
-    <Chip key={p.id} label={p.name} selected={full.includes(p.id)} onPress={() => toggle(p.id, full.length)} />
+    <Chip
+      key={p.id}
+      label={hasSeason ? `${p.name} · ${t.owed(owed(p))}` : p.name}
+      selected={full.includes(p.id)}
+      onPress={() => toggle(p.id, full.length)}
+    />
   );
 
   return (
     <Card>
       <Heading>{t.heading}</Heading>
       <Text>{t.plays(s.common.list(full.map(nameOf)), full.length)}</Text>
-      <Muted>{automatic ? t.pick(full.length) : t.chosen}</Muted>
+      <Muted>{byPlanner ? t.pick(full.length) : t.chosen}</Muted>
       {good.length > 0 && (
         <>
           <Muted>{t.equallyGood}</Muted>
@@ -201,14 +213,14 @@ function WholeMatch({ plan, players }: { plan: Plan; players: Player[] }) {
       )}
       {shown.length > 0 && (
         <>
-          {automatic && <Muted>{t.others}</Muted>}
+          <Muted>{t.others}</Muted>
           <Row>{shown.map(chip)}</Row>
         </>
       )}
-      {automatic && !everyone && rest.length > shown.length && (
+      {!everyone && rest.length > shown.length && (
         <Button label={s.plan.open.showEveryone} kind="secondary" onPress={() => setEveryone(true)} />
       )}
-      {!automatic && <Button label={s.plan.backToAutomatic} kind="secondary" onPress={clear} />}
+      {!byPlanner && <Button label={s.plan.backToAutomatic} kind="secondary" onPress={clear} />}
     </Card>
   );
 }
@@ -228,6 +240,10 @@ function WhyMinutes({ plan, players, formation }: { plan: Plan; players: Player[
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? id;
   const minutes = (from: number, to: number) => (from === to ? `${from}'` : `${from}–${to}'`);
   const byName = (ids: string[]) => ids.map(nameOf).sort((a, b) => a.localeCompare(b, s.locale));
+  // on the shortest share, minutes owed show why the season didn't help them this time
+  const owedBy = (id: string) => Math.round(owed[id] ?? 0);
+  const withOwed = (id: string) => (owedBy(id) > 0 ? `${nameOf(id)} (${s.plan.whole.owed(owedBy(id))})` : nameOf(id));
+  const owedShort = why.shortest.some((p) => owedBy(p.id) > 0);
   const ofType = (type: LongerReason['type']) => why.longer.filter((p) => p.reason.type === type);
   const owedOf = (p: (typeof why.longer)[number]) => (p.reason.type === 'season' ? p.reason.owed : 0);
   const limitText = (id: string) => {
@@ -248,7 +264,7 @@ function WhyMinutes({ plan, players, formation }: { plan: Plan; players: Player[
     [t.position, byName(ofType('position').map((p) => p.id)).join(', ')],
     [t.season, ofType('season').sort((a, b) => owedOf(b) - owedOf(a)).map((p) => `${nameOf(p.id)} (${owedOf(p)}')`).join(', ')],
     [t.either, byName(ofType('either').map((p) => p.id)).join(', ')],
-    [t.shortest, byName(why.shortest.map((p) => p.id)).join(', ')],
+    [t.shortest, why.shortest.map((p) => p.id).sort((a, b) => nameOf(a).localeCompare(nameOf(b), s.locale)).map(withOwed).join(', ')],
     [t.limited, why.limited.map((p) => `${nameOf(p.id)} ${p.minutes}' (${limitText(p.id)})`).join(', ')],
   ];
   return (
@@ -260,6 +276,7 @@ function WhyMinutes({ plan, players, formation }: { plan: Plan; players: Player[
         .map(([label, names]) => (
           <Text key={label}>{`${label}: ${names}`}</Text>
         ))}
+      {owedShort && <Muted>{t.owedShort}</Muted>}
       {plan.alternatives > 1 && ofType('either').length + ofType('season').length > 0 && <Muted>{t.eitherHint}</Muted>}
     </Card>
   );
@@ -328,7 +345,7 @@ export default function PlanScreen() {
   const styles = useStyles();
   const s = useStrings();
   const t = s.plan;
-  const { plan, error, formation, players, pending, baseline } = usePlan({ baseline: true });
+  const { plan, error, formation, players, pending, baseline, automatic } = usePlan({ baseline: true });
   const match = useStore((s) => s.match);
   const clearOverrides = useStore((s) => s.clearOverrides);
   const changed = hasOverrides(match);
@@ -488,7 +505,7 @@ export default function PlanScreen() {
       {/* positions left open by the coach's own moves need no prompt */}
       {!changed && <OpenPositions plan={plan} formation={formation} players={players} />}
 
-      <WholeMatch plan={plan} players={players} />
+      <WholeMatch plan={plan} automatic={automatic} players={players} />
 
       <WhyMinutes plan={plan} players={players} formation={formation} />
 
